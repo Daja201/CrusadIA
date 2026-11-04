@@ -25,9 +25,9 @@ static int scriber_row_count = 0;
 static int scriber_top_row = 0;
 static int scriber_focus_id = -1;
 
-void app(const char *app_name) {
+void app(const char *app_name, const char *attrib) {
     if (strcmp(app_name, "scriber") == 0) {
-        app_scriber();
+        app_scriber(attrib);
     }
     else {
         kklog("Srr bro no app with this name");
@@ -197,6 +197,19 @@ static void scriber_exit(void) {
     terminal_show_prompt();
 }
 
+static void scriber_load(const char *path) {
+    scriber_len = 0;
+    scriber_pos = 0;
+    int fd = r3_open(path, O_RDONLY);
+    if (fd >= 0) {
+        long n = r3_read(fd, scriber_buf, SCRIBER_BUF_SIZE - 1);
+        r3_close(fd);
+        if (n > 0) scriber_len = (int)n;
+    }
+    strncpy(scriber_fname, path, SCRIBER_FNAME_SIZE - 1);
+    scriber_fname_len = (int)strlen(scriber_fname);
+}
+
 static void scriber_save(void) {
     if (scriber_fname_len == 0) {
         scriber_mode = SCRIBER_MODE_MENU;
@@ -208,7 +221,7 @@ static void scriber_save(void) {
     scriber_exit();
 }
 
-void app_scriber(void) {
+void app_scriber(const char *path) {
     scriber_len = 0;
     scriber_pos = 0;
     scriber_fname_len = 0;
