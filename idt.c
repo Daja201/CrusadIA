@@ -9,10 +9,6 @@
 #include "paging.h"
 #include "serial.h"
 
-/* Minimal, allocation-free, printf-free serial dump used only from the fault
- * handler: a crashing kernel cannot safely rely on printf/klog (which may
- * themselves touch the heap, the thing that might be the reason we're here)
- * so this writes straight to the COM1 UART one byte at a time. */
 static void dbg_serial_str(const char *s) { while (*s) write_serial(*s++); }
 static void dbg_serial_hex(uint32_t v) {
     const char *hex = "0123456789ABCDEF";
@@ -132,9 +128,7 @@ void fault_handler(registers_t *regs) {
             asm volatile("mov %%cr2, %0" : "=r"(cr2));
             c_x = 0;
             c_y = 0;
-            klogf_color("TASK %d KILLED: exception %d at eip 0x%x err 0x%x cr2 0x%x esp 0x%x\n", 0xFF0000,
-                        tasks[current_task].pid, regs->int_no, regs->eip, regs->err_code, cr2, regs->useresp);
-
+            klogf_color("EXCEPTION: %d | EIP: 0x%x | ERR: 0x%x \n", 0x00FF00, regs->int_no, regs->eip, regs->err_code);
             if (regs->int_no == 14) {
                 uint32_t pd_index = cr2 >> 22;
                 uint32_t pt_index = (cr2 >> 12) & 0x03FF;
@@ -171,25 +165,24 @@ void fault_handler(registers_t *regs) {
                 asm volatile("sti; hlt");
             }
         }
-        {
-            uint32_t cr2_dump;
-            asm volatile("mov %%cr2, %0" : "=r"(cr2_dump));
-            dbg_serial_str("\n[FAULT/serial] ring0 exception int_no="); dbg_serial_hex(regs->int_no);
-            dbg_serial_str(" eip="); dbg_serial_hex(regs->eip);
-            dbg_serial_str(" err="); dbg_serial_hex(regs->err_code);
-            dbg_serial_str(" cr2="); dbg_serial_hex(cr2_dump);
-            dbg_serial_str(" esp="); dbg_serial_hex(regs->esp);
-            dbg_serial_str(" cs="); dbg_serial_hex(regs->cs);
-            dbg_serial_str("\n");
-        }
-
+        
+        uint32_t cr2_dump;
+        asm volatile("mov %%cr2, %0" : "=r"(cr2_dump));
+        dbg_serial_str("\n[FAULT/serial] ring0 exception int_no="); dbg_serial_hex(regs->int_no);
+        dbg_serial_str(" eip="); dbg_serial_hex(regs->eip);
+        dbg_serial_str(" err="); dbg_serial_hex(regs->err_code);
+        dbg_serial_str(" cr2="); dbg_serial_hex(cr2_dump);
+        dbg_serial_str(" esp="); dbg_serial_hex(regs->esp);
+        dbg_serial_str(" cs="); dbg_serial_hex(regs->cs);
+        dbg_serial_str("\n");
+        
         asm volatile("cli");
         
         if (boot_fb_addr != 0) {
             uint32_t *fb = (uint32_t *)boot_fb_addr;
             c_x = 0;
             c_y = 0;
-            klogf_color("EXCEPTION: %d | EIP: 0x%x | ERR: 0x%x\n", 0x00FF00, regs->int_no, regs->eip, regs->err_code);
+            klogf_color("EXCEPTION: %d | EIP: 0x%x | ERR: 0x%x | CR2: 0x%x\n", 0x00FF00, regs->int_no, regs->eip, regs->err_code, cr2_dump);
             extern void vesa_swap(void);
             vesa_swap();
 

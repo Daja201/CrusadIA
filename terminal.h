@@ -6,6 +6,10 @@
 #define ARROW_ESC 3
 #define ARROW_LEFT 4
 #define ARROW_RIGHT 5
+#define KEY_HOME 6
+#define KEY_END  7
+#define KEY_PGUP 8
+#define KEY_PGDN 9
 extern char cmd_buf[CMD_BUF_SIZE];
 extern int cmd_len;
 extern int sac_x;

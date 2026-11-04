@@ -65,7 +65,7 @@ void kernel_task_main() {
             cursor('d');
             if (screen_app_mode == 0) {
                 mouse_draw();
-                clock_draw();
+                //clock_draw();
             }
             vesa_swap();
         }
@@ -110,9 +110,9 @@ void kmain(unsigned long mb_magic, unsigned long mb_info) {
     klog_color("boot time:", 0x00FF00);
     cmd_time(1, argv);
     klog("\n");
-    klog_color("CRUSADER>> ", 0xFFFF00);
     vesa_swap();
     init_serial();
+    terminal_show_prompt();
     asm volatile("sti");
     while (1) {
         asm volatile("hlt");

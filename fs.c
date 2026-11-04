@@ -303,9 +303,6 @@ void qformat_fs(void) {
     g_superblock.inode_start = g_superblock.bitmap_start + block_bitmap_sectors + inode_bitmap_sectors;
     inode_table_blocks = (uint32_t)((g_superblock.inode_count * INODE_SIZE + SECTOR_SIZE - 1) / SECTOR_SIZE);
     g_superblock.data_start = g_superblock.inode_start + inode_table_blocks;
-    for (uint32_t i = 0; i < block_bitmap_sectors; i++) {
-        block_write(g_superblock.bitmap_start + i, zero_sector);
-    }
     uint32_t inb_start = g_superblock.bitmap_start + block_bitmap_sectors;
     for (uint32_t i = 0; i < inode_bitmap_sectors; i++) {
         block_write(inb_start + i, zero_sector);
@@ -320,8 +317,18 @@ void qformat_fs(void) {
     memcpy(sb_buf, &g_superblock, sizeof(superblock_t));
     block_write(SUPERBLOCK_LBA, sb_buf);
     memset(inode_bitmap, 0, INODE_BITMAP_SIZE);
-    for (uint32_t i = 0; i < g_superblock.data_start; i++) {
-        set_block_bitmap_bit(i);
+    uint8_t bmp_sec[SECTOR_SIZE];
+    uint32_t total_marked = g_superblock.data_start;
+    for (uint32_t sector = 0; sector < block_bitmap_sectors; sector++) {
+        memset(bmp_sec, 0, SECTOR_SIZE);
+        uint32_t base_idx = sector * SECTOR_SIZE * 8;
+        for (uint32_t bit = 0; bit < (uint32_t)(SECTOR_SIZE * 8); bit++) {
+            uint32_t idx = base_idx + bit;
+            if (idx >= total_marked) break;
+            if (idx >= g_superblock.total_blocks) break;
+            bmp_sec[bit / 8] |= (1 << (bit % 8));
+        }
+        block_write(g_superblock.bitmap_start + sector, bmp_sec);
     }
     save_block_bitmap();
     create_root();

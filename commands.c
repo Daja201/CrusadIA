@@ -405,10 +405,10 @@ void cmd_find(int argc, char** argv) {
 
 void cmd_app(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: app <app_name>");
+        kklog("Usage: app <app_name> <flag (optional)>");
         return;
     }
-    app(argv[1]);
+    app(argv[1], argc > 2 ? argv[2] : "");
 }
 
 void cmd_fs(int argc, char** argv) {
@@ -1483,6 +1483,10 @@ void cmd_debug(int argc, char** argv) {
     kklogf("%d", mouse_y);
 }
 
+void cmd_scriber(int argc, char **argv) {
+    app_scriber(argc > 1 ? argv[1] : NULL);
+}
+
 command_t commands[] = {
     {"help", cmd_help},
     {"clear", cmd_clear},
@@ -1553,6 +1557,7 @@ command_t commands[] = {
     {"unset", cmd_unset},
     {"printenv", cmd_printenv},
     {"sqlite", cmd_sqlite},
+    {"scriber", cmd_scriber},
 };
 
 int command_count = sizeof(commands)/sizeof(command_t);

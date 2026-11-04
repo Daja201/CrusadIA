@@ -5,6 +5,8 @@
 #include "vesa.h"
 #include "vfs.h"
 #include "focus.h"
+#include "ring3fs.h"
+#include "fcntl.h"
 
 #define SCRIBER_BUF_SIZE 16384
 #define SCRIBER_FNAME_SIZE 32
@@ -14,7 +16,7 @@
 #define SCRIBER_BAR_H 16
 #define SCRIBER_MAX_ROWS 600
 
-static char scriber_buf[SCRIBER_BUF_SIZE];
+static char *scriber_buf = NULL;
 static int scriber_len = 0;
 static int scriber_pos = 0;
 static int scriber_mode = SCRIBER_MODE_EDIT;
@@ -32,6 +34,17 @@ void app(const char *app_name, const char *attrib) {
     else {
         kklog("Srr bro no app with this name");
     }
+}
+
+
+static int scriber_cap = 0;
+
+static void scriber_ensure_cap(int needed) {
+    if (needed <= scriber_cap) return;
+    int newcap = scriber_cap ? scriber_cap * 2 : 16384;
+    while (newcap < needed) newcap *= 2;
+    scriber_buf = realloc(scriber_buf, newcap);
+    scriber_cap = newcap;
 }
 
 static int scriber_line_start(int idx) {
@@ -68,7 +81,7 @@ static void scriber_move_down(void) {
 }
 
 static void scriber_insert(char c) {
-    if (scriber_len >= SCRIBER_BUF_SIZE - 1) return;
+    scriber_ensure_cap(scriber_len + 2);
     for (int i = scriber_len; i > scriber_pos; i--) {
         scriber_buf[i] = scriber_buf[i - 1];
     }
@@ -98,17 +111,23 @@ static void scriber_build_rows(void) {
     scriber_row_count = 0;
     scriber_row_starts[scriber_row_count++] = 0;
     int x = 1;
+    int last_space = -1;
+    int row_start = 0;
     for (int i = 0; i < scriber_len; i++) {
         char c = scriber_buf[i];
         if (c == '\n') {
-            x = 1;
-            if (scriber_row_count < SCRIBER_MAX_ROWS) scriber_row_starts[scriber_row_count++] = i + 1;
+            x = 1; last_space = -1; row_start = i + 1;
+            if (scriber_row_count < SCRIBER_MAX_ROWS) scriber_row_starts[scriber_row_count++] = row_start;
             continue;
         }
+        if (c == ' ') last_space = i;
         x += 8;
         if (x > (int)Wwidth() - 8) {
-            x = 1;
-            if (scriber_row_count < SCRIBER_MAX_ROWS) scriber_row_starts[scriber_row_count++] = i + 1;
+            int breakpoint = (last_space > row_start) ? last_space + 1 : i;
+            row_start = breakpoint;
+            x = 1; last_space = -1;
+            if (scriber_row_count < SCRIBER_MAX_ROWS) scriber_row_starts[scriber_row_count++] = row_start;
+            if (breakpoint <= i) i = breakpoint - 1;
         }
     }
 }
@@ -200,9 +219,15 @@ static void scriber_exit(void) {
 static void scriber_load(const char *path) {
     scriber_len = 0;
     scriber_pos = 0;
+    vfs_stat_t st;
+    if (vfs_stat(path, &st) == VFS_OK && !st.is_dir) {
+        scriber_ensure_cap((int)st.size + 1);
+    } else {
+        scriber_ensure_cap(16384);
+    }
     int fd = r3_open(path, O_RDONLY);
     if (fd >= 0) {
-        long n = r3_read(fd, scriber_buf, SCRIBER_BUF_SIZE - 1);
+        long n = r3_read(fd, scriber_buf, scriber_cap - 1);
         r3_close(fd);
         if (n > 0) scriber_len = (int)n;
     }
@@ -222,9 +247,14 @@ static void scriber_save(void) {
 }
 
 void app_scriber(const char *path) {
-    scriber_len = 0;
-    scriber_pos = 0;
-    scriber_fname_len = 0;
+    if (path && strlen(path) > 0) {
+        scriber_load(path);
+    } else {
+        scriber_ensure_cap(16384);
+        scriber_len = 0;
+        scriber_pos = 0;
+        scriber_fname_len = 0;
+    }
     scriber_mode = SCRIBER_MODE_EDIT;
     scriber_top_row = 0;
     if (scriber_focus_id < 0) {
@@ -316,6 +346,11 @@ void scriber_key(char c, void *ctx) {
         scriber_redraw();
         return;
     }
+
+    if (c == KEY_HOME) { scriber_pos = scriber_line_start(scriber_pos); scriber_redraw(); return; }
+    if (c == KEY_END)  { scriber_pos = scriber_line_end(scriber_pos); scriber_redraw(); return; }
+    if (c == KEY_PGUP) { for (int i=0;i<20;i++) scriber_move_up();   scriber_redraw(); return; }
+    if (c == KEY_PGDN) { for (int i=0;i<20;i++) scriber_move_down(); scriber_redraw(); return; }
 
     scriber_insert(c);
     scriber_redraw();

@@ -51,10 +51,6 @@ void vesa_init_from_params(uint32_t phys_addr, uint32_t width, uint32_t height, 
     vesa_ready = 1;
 }
 
-// moves overlapping memory regions (used for scrolling the framebuffer).
-// uses the cpu string instructions instead of a byte-by-byte C loop, since
-// this routine moves whole screen rows and a compiled loop is far too slow
-// for that on real hardware.
 static void *vesa_memmove(void *dst, const void *src, uint32_t n) {
     uint8_t *d = (uint8_t*)dst;
     const uint8_t *s = (const uint8_t*)src;
@@ -429,14 +425,14 @@ void screen_appmode() {
     capp_y = 1;
 }
 
-// draws clock on top right
+// draws clock on bottoé right
 void clock_draw() {
     if (!vesa_ready) return;
     int year, month, day, hour, min, sec;
     rtc_get_datetime(&year, &month, &day, &hour, &min, &sec);
     char b[8];
-    sc_x = 1800;
-    sc_y = 9;
+    sc_x = Wwidth - 56;
+    sc_y = 0;
     itoa(hour, b, 10);
     klogol(b, 0x009000);
     klogol(":", 0x009000);
