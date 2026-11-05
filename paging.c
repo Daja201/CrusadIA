@@ -183,6 +183,12 @@ void init_paging(uint32_t fb_phys_addr, uint32_t fb_width, uint32_t fb_height, u
         map_page(fb_phys_addr + i, fb_phys_addr + i, fb_flags);
     }
 
+    klogf_color("paging: mapping backbuffer phys=0x%x size=0x%x flags=0x%x\n", 0x00FFFF,
+        0x800000u, fb_size, fb_flags | 0x04);
+    for (uint32_t i = 0; i < fb_size; i += 4096) {
+        map_page(0x800000 + i, 0x800000 + i, fb_flags | 0x04);
+    }
+
     map_page(0, 0, 0x02);
     map_page(0x10000, 0x10000, 0x03);
 
