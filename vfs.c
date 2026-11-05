@@ -1086,7 +1086,8 @@ const char* vfs_drive_bus(int drive) {
     return g_drives[drive].ata_base == SATA_DRIVE_MARKER ? "sata" : "ata";
 }
 
-int vfs_parse_drive(const char* s) {
+int vfs_parse_drive_part(const char* s, int* part_out) {
+    if (part_out) *part_out = -1;
     if (!s || !*s) return -1;
     if (s[0] == 'd' || s[0] == 'D') s++;
     int v = 0;
@@ -1100,10 +1101,23 @@ int vfs_parse_drive(const char* s) {
     if (!digits) return -1;
     if (*s == '.') {
         s++;
-        if (s[0] != '0' || s[1] != '\0') return -1;
+        int p = 0;
+        int pdigits = 0;
+        for (; *s; s++) {
+            if (*s < '0' || *s > '9') return -1;
+            p = p * 10 + (*s - '0');
+            pdigits++;
+            if (p >= PART_MAX) return -1;
+        }
+        if (!pdigits) return -1;
+        if (part_out) *part_out = p;
     }
     if (v >= g_active_drives) return -1;
     return v;
+}
+
+int vfs_parse_drive(const char* s) {
+    return vfs_parse_drive_part(s, 0);
 }
 
 int vfs_detect(int drive) {
@@ -1154,8 +1168,10 @@ const char* vfs_drive_mountpoint(int drive) {
 }
 
 int vfs_mount(const char* drive, const char* target) {
-    int d = vfs_parse_drive(drive);
+    int part = -1;
+    int d = vfs_parse_drive_part(drive, &part);
     if (d < 0) return VFS_E_NODRIVE;
+    if (part >= 0) return vfs_mount_part(drive, part, target);
     vfs_lock();
     char t[VFS_PATH_MAX];
     int r = normalize(target, t);
@@ -1172,8 +1188,10 @@ int vfs_umount(const char* what) {
 }
 
 int vfs_format(const char* drive, const char* fsname) {
-    int d = vfs_parse_drive(drive);
+    int part = -1;
+    int d = vfs_parse_drive_part(drive, &part);
     if (d < 0) return VFS_E_NODRIVE;
+    if (part >= 0) return vfs_format_part(drive, part, fsname);
     int fs;
     if (!fsname) return VFS_E_FSNAME;
     if (strcasecmp(fsname, "cosfs") == 0 || strcasecmp(fsname, "cos") == 0) fs = VFS_FS_COSFS;

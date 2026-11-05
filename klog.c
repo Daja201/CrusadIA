@@ -275,7 +275,6 @@ void klogol(const char* msg, uint32_t color) {
     cursor('d');
 }
 
-
 void cursor(char func) {
     if (func == 'e' || func == 'l') {
         vesa_draw_rec(c_x, c_y, 8, 8, 0x000000);
@@ -298,7 +297,11 @@ void klogf(const char *fmt, ...) {
 }
 
 void kklogf(const char *fmt, ...) {
-    klogf(fmt);
+
+    va_list args;
+    va_start(args, fmt);
+    vprintf_internal(fmt, args);
+    va_end(args);
     klog("\n");
 }
 
@@ -319,7 +322,7 @@ void logo() {
 }
 
 void klog_status(const char *status_str, uint32_t color) {
-    //klog("\n");
+
     klog_color("sysmsg: ", color);
     kklog_color(status_str, color);
 }

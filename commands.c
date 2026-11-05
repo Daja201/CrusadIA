@@ -214,99 +214,30 @@ void cmd_ld(int argc, char** argv) {
 static int is_fs_name(const char* s);
 static void drive_label(int drive, char* out);
 
-void cmd_partls(int argc, char** argv) {
-    if (argc < 2) {
-        kklog("Usage: partls <drive>");
-        return;
-    }
-    int drive = vfs_parse_drive(argv[1]);
-    if (drive < 0) {
-        kklogf("partls: %s", vfs_strerror(VFS_E_NODRIVE));
-        return;
-    }
-    part_entry_t table[PART_MAX];
-    if (part_table_read(drive, table) != 0) {
-        kklog("partls: could not read partition table");
-        return;
-    }
-    int drive_mb = (int)vfs_drive_size_mb(drive);
-    kklogf("Drive d%d - %d MB total", drive, drive_mb);
-    int any = 0;
-    for (int i = 0; i < PART_MAX; i++) {
-        if (!table[i].used) continue;
-        any = 1;
-        int start_mb = (int)(table[i].start_lba / 2048);
-        int size_mb = (int)(table[i].sector_count / 2048);
-        kklogf("  [%d] %s  start=%dMB  size=%dMB", i, part_type_name(table[i].type), start_mb, size_mb);
-    }
-    if (!any) kklog("  (no partitions - use: partmk <drive> <index> <start_mb> <size_mb> <fat32|cos>)");
-}
-
-void cmd_partmk(int argc, char** argv) {
+void cmd_mkpart(int argc, char** argv) {
     if (argc < 6 || !is_fs_name(argv[5])) {
-        kklog("Usage: partmk <drive> <index 0-3> <start_mb> <size_mb> <fat32|cos>");
+        kklog("Usage: mkpart <drive> <index 0-3> <start_mb> <size_mb> <fat32|cos>");
         kklog("  e.g. a small 2GB CrusadIA slice starting right after a 256MB boot area:");
-        kklog("       partmk d0 0 256 2048 cos");
+        kklog("       mkpart d0 0 256 2048 cos");
         return;
     }
     int index = atoi(argv[2]);
     uint32_t start_mb = (uint32_t)atoi(argv[3]);
     uint32_t size_mb = (uint32_t)atoi(argv[4]);
     int r = vfs_part_create(argv[1], index, start_mb, size_mb, argv[5]);
-    if (r != 0) kklogf("partmk: %s", vfs_strerror(r));
-    else kklogf("Created partition %d on %s (%d MB at %d MB)", index, argv[1], (int)size_mb, (int)start_mb);
+    if (r != 0) klogf("mkpart: %s\n", vfs_strerror(r));
+    else klogf("Created partition %d on %s (%d MB at %d MB)\n", index, argv[1], (int)size_mb, (int)start_mb);
 }
 
-void cmd_partrm(int argc, char** argv) {
+void cmd_rmpart(int argc, char** argv) {
     if (argc < 3) {
-        kklog("Usage: partrm <drive> <index 0-3>");
+        kklog("Usage: rmpart <drive> <index 0-3>");
         return;
     }
     int index = atoi(argv[2]);
     int r = vfs_part_delete(argv[1], index);
-    if (r != 0) kklogf("partrm: %s", vfs_strerror(r));
-    else kklogf("Removed partition %d from %s (data left on disk, only the table entry was cleared)", index, argv[1]);
-}
-
-void cmd_partfmt(int argc, char** argv) {
-    if (argc < 4 || !is_fs_name(argv[3])) {
-        kklog("Usage: partfmt <drive> <index 0-3> <fat32|cos>");
-        return;
-    }
-    int index = atoi(argv[2]);
-    kklog_color("FORMATTING PARTITION...", 0xFFFF00);
-    int r = vfs_format_part(argv[1], index, argv[3]);
-    if (r != 0) kklogf("partfmt: %s", vfs_strerror(r));
-    else kklogf("Partition %d on %s formatted", index, argv[1]);
-}
-
-void cmd_partuse(int argc, char** argv) {
-    if (argc < 3) {
-        kklog("Usage: partuse <drive> <index 0-3> [mountpoint]");
-        return;
-    }
-    int drive = vfs_parse_drive(argv[1]);
-    int index = atoi(argv[2]);
-    char target[VFS_PATH_MAX];
-    if (argc >= 4) {
-        strcpy(target, argv[3]);
-    } else {
-        strcpy(target, "/mount/");
-        char label[8];
-        drive_label(drive < 0 ? 0 : drive, label);
-        strcat(target, label);
-        strcat(target, "p");
-        char idxbuf[4];
-        itoa(index, idxbuf, 10);
-        strcat(target, idxbuf);
-    }
-    int r = vfs_mount_part(argv[1], index, target);
-    if (r != 0) {
-        kklogf("partuse: %s", vfs_strerror(r));
-        return;
-    }
-    kklogf("Mounted %s partition %d at %s", argv[1], index, target);
-    vfs_chdir(target);
+    if (r != 0) klogf("rmpart: %s\n", vfs_strerror(r));
+    else klogf("Removed partition %d from %s (data left on disk, only the table entry was cleared)\n", index, argv[1]);
 }
 
 void cmd_clear(int argc, char** argv) {
@@ -464,7 +395,7 @@ void cmd_setroot(int argc, char **argv) {
 
 void cmd_mount(int argc, char** argv) {
     if (argc < 3) {
-        kklog("Usage: mount <drive> <location>");
+        kklog("Usage: mount <drive> <location>  (d0 = whole disk, d0.0 = partition 0)");
         return;
     }
     int r = vfs_mount(argv[1], argv[2]);
@@ -555,7 +486,7 @@ void cmd_format(int argc, char** argv) {
         else drive = argv[i];
     }
     if (!drive || !fsname) {
-        kklog("Usage: format <drive> <fat32|cos>");
+        kklog("Usage: format <drive> <fat32|cos>  (d0 = whole disk, d0.0 = partition 0)");
         return;
     }
     kklog_color("FORMATTING...", 0xFFFF00);
@@ -1615,11 +1546,8 @@ command_t commands[] = {
     {"meow", cmd_meow},
     {"cat", cmd_cat},
     {"ld", cmd_ld},
-    {"partls", cmd_partls},
-    {"partmk", cmd_partmk},
-    {"partrm", cmd_partrm},
-    {"partfmt", cmd_partfmt},
-    {"partuse", cmd_partuse},
+    {"mkpart", cmd_mkpart},
+    {"rmpart", cmd_rmpart},
     {"fd", cmd_find},
     {"read", cmd_read},
     {"ls", cmd_ls},
