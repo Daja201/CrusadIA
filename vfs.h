@@ -50,6 +50,7 @@ typedef struct {
     int  drive;
     int  fs;
     int  is_root;
+    uint32_t part_lba;
     char mountpoint[VFS_PATH_MAX];
 } vfs_mount_info_t;
 
@@ -73,6 +74,11 @@ int         vfs_format(const char* drive, const char* fsname);
 int         vfs_mount_count(void);
 int         vfs_mount_get(int index, vfs_mount_info_t* out);
 
+int         vfs_part_create(const char* drive, int index, uint32_t start_mb, uint32_t size_mb, const char* fsname);
+int         vfs_part_delete(const char* drive, int index);
+int         vfs_format_part(const char* drive, int index, const char* fsname);
+int         vfs_mount_part(const char* drive, int index, const char* target);
+
 const char* vfs_getcwd(void);
 int         vfs_chdir(const char* path);
 int         vfs_stat(const char* path, vfs_stat_t* out);
@@ -92,3 +98,4 @@ long        vfs_write_file(const char* path, const void* data, uint32_t len, con
 int         vfs_find_by_tag(const char* tag, uint32_t* results, int max_results);
 
 #endif
+

@@ -1,6 +1,7 @@
 #include "commands.h"
 #include "terminal.h"
 #include "string.h"
+#include "part.h"
 #include <stdint.h>
 #include "reboot.h"
 #include "diskinfo.h"
@@ -176,13 +177,136 @@ void cmd_ld(int argc, char** argv) {
     int mounts = vfs_mount_count();
     for (int i = 0; i < count; i++) {
         int fs = vfs_detect(i);
-        klogf("d%d.0  %d MB  [%s]  %s\n", i, (int)vfs_drive_size_mb(i), vfs_drive_bus(i), fs == VFS_FS_NONE ? "no filesystem" : vfs_fs_name(fs));
+        part_entry_t table[PART_MAX];
+        int has_table = (part_table_read(i, table) == 0);
+        int part_count = 0;
+        if (has_table) {
+            for (int p = 0; p < PART_MAX; p++) if (table[p].used) part_count++;
+        }
+
+        const char* whole_desc = (fs != VFS_FS_NONE) ? vfs_fs_name(fs)
+                                : (part_count > 0) ? "partitioned"
+                                : "no filesystem";
+        klogf("d%d  %d MB  [%s]  %s\n", i, (int)vfs_drive_size_mb(i), vfs_drive_bus(i), whole_desc);
+
         for (int j = 0; j < mounts; j++) {
             vfs_mount_info_t info;
-            if (vfs_mount_get(j, &info) != 0 || info.drive != i) continue;
+            if (vfs_mount_get(j, &info) != 0 || info.drive != i || info.part_lba != 0) continue;
             klogf("    mounted at %s%s\n", info.mountpoint, info.is_root ? " (root)" : "");
         }
+        if (has_table && part_count > 0) {
+            for (int p = 0; p < PART_MAX; p++) {
+                if (!table[p].used) continue;
+                int start_mb = (int)(table[p].start_lba / 2048);
+                int size_mb = (int)(table[p].sector_count / 2048);
+                klogf("  [%d] %s  start=%dMB  size=%dMB\n", p, part_type_name(table[p].type), start_mb, size_mb);
+                for (int j = 0; j < mounts; j++) {
+                    vfs_mount_info_t info;
+                    if (vfs_mount_get(j, &info) != 0 || info.drive != i) continue;
+                    if (info.part_lba != table[p].start_lba) continue;
+                    klogf("      mounted at %s%s\n", info.mountpoint, info.is_root ? " (root)" : "");
+                }
+            }
+        }
     }
+}
+
+static int is_fs_name(const char* s);
+static void drive_label(int drive, char* out);
+
+void cmd_partls(int argc, char** argv) {
+    if (argc < 2) {
+        kklog("Usage: partls <drive>");
+        return;
+    }
+    int drive = vfs_parse_drive(argv[1]);
+    if (drive < 0) {
+        kklogf("partls: %s", vfs_strerror(VFS_E_NODRIVE));
+        return;
+    }
+    part_entry_t table[PART_MAX];
+    if (part_table_read(drive, table) != 0) {
+        kklog("partls: could not read partition table");
+        return;
+    }
+    int drive_mb = (int)vfs_drive_size_mb(drive);
+    kklogf("Drive d%d - %d MB total", drive, drive_mb);
+    int any = 0;
+    for (int i = 0; i < PART_MAX; i++) {
+        if (!table[i].used) continue;
+        any = 1;
+        int start_mb = (int)(table[i].start_lba / 2048);
+        int size_mb = (int)(table[i].sector_count / 2048);
+        kklogf("  [%d] %s  start=%dMB  size=%dMB", i, part_type_name(table[i].type), start_mb, size_mb);
+    }
+    if (!any) kklog("  (no partitions - use: partmk <drive> <index> <start_mb> <size_mb> <fat32|cos>)");
+}
+
+void cmd_partmk(int argc, char** argv) {
+    if (argc < 6 || !is_fs_name(argv[5])) {
+        kklog("Usage: partmk <drive> <index 0-3> <start_mb> <size_mb> <fat32|cos>");
+        kklog("  e.g. a small 2GB CrusadIA slice starting right after a 256MB boot area:");
+        kklog("       partmk d0 0 256 2048 cos");
+        return;
+    }
+    int index = atoi(argv[2]);
+    uint32_t start_mb = (uint32_t)atoi(argv[3]);
+    uint32_t size_mb = (uint32_t)atoi(argv[4]);
+    int r = vfs_part_create(argv[1], index, start_mb, size_mb, argv[5]);
+    if (r != 0) kklogf("partmk: %s", vfs_strerror(r));
+    else kklogf("Created partition %d on %s (%d MB at %d MB)", index, argv[1], (int)size_mb, (int)start_mb);
+}
+
+void cmd_partrm(int argc, char** argv) {
+    if (argc < 3) {
+        kklog("Usage: partrm <drive> <index 0-3>");
+        return;
+    }
+    int index = atoi(argv[2]);
+    int r = vfs_part_delete(argv[1], index);
+    if (r != 0) kklogf("partrm: %s", vfs_strerror(r));
+    else kklogf("Removed partition %d from %s (data left on disk, only the table entry was cleared)", index, argv[1]);
+}
+
+void cmd_partfmt(int argc, char** argv) {
+    if (argc < 4 || !is_fs_name(argv[3])) {
+        kklog("Usage: partfmt <drive> <index 0-3> <fat32|cos>");
+        return;
+    }
+    int index = atoi(argv[2]);
+    kklog_color("FORMATTING PARTITION...", 0xFFFF00);
+    int r = vfs_format_part(argv[1], index, argv[3]);
+    if (r != 0) kklogf("partfmt: %s", vfs_strerror(r));
+    else kklogf("Partition %d on %s formatted", index, argv[1]);
+}
+
+void cmd_partuse(int argc, char** argv) {
+    if (argc < 3) {
+        kklog("Usage: partuse <drive> <index 0-3> [mountpoint]");
+        return;
+    }
+    int drive = vfs_parse_drive(argv[1]);
+    int index = atoi(argv[2]);
+    char target[VFS_PATH_MAX];
+    if (argc >= 4) {
+        strcpy(target, argv[3]);
+    } else {
+        strcpy(target, "/mount/");
+        char label[8];
+        drive_label(drive < 0 ? 0 : drive, label);
+        strcat(target, label);
+        strcat(target, "p");
+        char idxbuf[4];
+        itoa(index, idxbuf, 10);
+        strcat(target, idxbuf);
+    }
+    int r = vfs_mount_part(argv[1], index, target);
+    if (r != 0) {
+        kklogf("partuse: %s", vfs_strerror(r));
+        return;
+    }
+    kklogf("Mounted %s partition %d at %s", argv[1], index, target);
+    vfs_chdir(target);
 }
 
 void cmd_clear(int argc, char** argv) {
@@ -1269,15 +1393,11 @@ void cmd_open(int argc, char** argv) {
     if (dot != NULL) {
         if (strcmp(dot, ".wav") == 0) {
             play_wav_file_jmp(filename);
-        } 
+        }
         else if (strcmp(dot, ".txt") == 0) {
             cmd_read(argc, argv);
-        } 
-        /*
-        else if (strcmp(dot, ".cap") == 0) {
-            cmd_cc(argc, argv);
-        } 
-        */
+        }
+
         else if (strcmp(dot, ".bmp") == 0) {
             cmd_showimage(argc, argv);
         }
@@ -1495,6 +1615,11 @@ command_t commands[] = {
     {"meow", cmd_meow},
     {"cat", cmd_cat},
     {"ld", cmd_ld},
+    {"partls", cmd_partls},
+    {"partmk", cmd_partmk},
+    {"partrm", cmd_partrm},
+    {"partfmt", cmd_partfmt},
+    {"partuse", cmd_partuse},
     {"fd", cmd_find},
     {"read", cmd_read},
     {"ls", cmd_ls},

@@ -1,6 +1,7 @@
 #include "vfs.h"
 #include "fs.h"
 #include "fat32.h"
+#include "part.h"
 #include "klog.h"
 #include "string.h"
 #include "heap.h"
@@ -96,6 +97,7 @@ static vfs_mount_t* s_root = 0;
 static vfs_file_t   s_files[VFS_MAX_FDS];
 static char         s_cwd[VFS_PATH_MAX] = "/";
 static int          s_cos_loaded = -1;
+static uint32_t     s_cos_loaded_part = 0xFFFFFFFFu;
 static uint32_t     s_seq = 0;
 static fat32_dirent_t s_fat_tmp[FAT_TMP_MAX];
 
@@ -273,6 +275,7 @@ static int detect_ex(int drive, uint32_t* part) {
     fs_device_t* d = &g_drives[drive];
     uint8_t sec[512];
     uint8_t pb[512];
+    fs_set_part_base(0);
     select_drive(d->ata_base, d->is_slave);
     block_read(0, sec);
     *part = 0;
@@ -300,9 +303,11 @@ static int hdr_io(int drive, int fs, uint32_t part, vfs_hdr_t* h, int write) {
     uint8_t sec[512];
     uint32_t lba;
     uint32_t off;
+
+    fs_set_part_base(0);
     select_drive(d->ata_base, d->is_slave);
     if (fs == VFS_FS_COSFS) {
-        lba = 0;
+        lba = part;
         off = HDR_COS_OFFSET;
     } else if (fs == VFS_FS_FAT32) {
         block_read(part, sec);
@@ -373,13 +378,16 @@ static void ctx_enter(vfs_mount_t* m) {
     fs_device_t* d = &g_drives[m->drive];
     select_drive(d->ata_base, d->is_slave);
     if (m->fs == VFS_FS_COSFS) {
-        if (s_cos_loaded != m->drive) {
+        fs_set_part_base(m->part_lba);
+        if (s_cos_loaded != m->drive || s_cos_loaded_part != m->part_lba) {
             g_current_drive = m->drive;
             init_fs();
             s_cos_loaded = m->drive;
+            s_cos_loaded_part = m->part_lba;
         }
         g_current_dir = 0;
     } else {
+        fs_set_part_base(0);
         g_fat32 = m->fat;
     }
 }
@@ -691,13 +699,16 @@ static int mount_backend(vfs_mount_t* m, int drive, int fs, uint32_t part) {
     m->part_lba = part;
     select_drive(d->ata_base, d->is_slave);
     if (fs == VFS_FS_COSFS) {
+        fs_set_part_base(part);
         s_cos_loaded = -1;
         g_current_drive = drive;
         init_fs();
-        if (g_superblock.magic != COS_MAGIC) return VFS_E_IO;
+        if (g_superblock.magic != COS_MAGIC) { fs_set_part_base(0); return VFS_E_IO; }
         s_cos_loaded = drive;
+        s_cos_loaded_part = part;
         return 0;
     }
+    fs_set_part_base(0);
     if (fat32_mount(part) != 0) return VFS_E_IO;
     m->fat = g_fat32;
     return 0;
@@ -706,7 +717,7 @@ static int mount_backend(vfs_mount_t* m, int drive, int fs, uint32_t part) {
 static void backend_unmount(vfs_mount_t* m) {
     if (drive_refs(m->drive, m) > 0) return;
     if (m->fs == VFS_FS_COSFS) {
-        if (s_cos_loaded == m->drive) s_cos_loaded = -1;
+        if (s_cos_loaded == m->drive && s_cos_loaded_part == m->part_lba) s_cos_loaded = -1;
         return;
     }
     ctx_enter(m);
@@ -835,13 +846,17 @@ static int do_format(int drive, int fs) {
     select_drive(d->ata_base, d->is_slave);
     if (fs == VFS_FS_COSFS) {
         if (d->total_sectors < 1024) return VFS_E_TOOSMALL;
+        fs_set_part_base(0);
+        fs_set_format_limit(0);
         s_cos_loaded = -1;
         g_current_drive = drive;
         qformat_fs();
         g_current_dir = 0;
         s_cos_loaded = (g_superblock.magic == COS_MAGIC) ? drive : -1;
+        s_cos_loaded_part = (s_cos_loaded >= 0) ? 0u : 0xFFFFFFFFu;
         return s_cos_loaded < 0 ? VFS_E_IO : 0;
     }
+    fs_set_part_base(0);
     if (d->total_sectors == 0) return VFS_E_NODRIVE;
     if (fat32_format(0, d->total_sectors, 0) != 0) return VFS_E_TOOSMALL;
     for (int i = 0; i < DEFAULT_DIR_COUNT; i++) {
@@ -849,6 +864,93 @@ static int do_format(int drive, int fs) {
     }
     fat32_unmount();
     hdr_clear(drive, VFS_FS_FAT32, 0);
+    return 0;
+}
+
+static int do_format_part(int drive, int fs, uint32_t start_lba, uint32_t sector_count) {
+    fs_device_t* d = &g_drives[drive];
+    select_drive(d->ata_base, d->is_slave);
+    if (fs == VFS_FS_COSFS) {
+        if (sector_count < 1024) return VFS_E_TOOSMALL;
+        fs_set_part_base(start_lba);
+        fs_set_format_limit(sector_count);
+        s_cos_loaded = -1;
+        g_current_drive = drive;
+        qformat_fs();
+        fs_set_format_limit(0);
+        g_current_dir = 0;
+        s_cos_loaded = (g_superblock.magic == COS_MAGIC) ? drive : -1;
+        s_cos_loaded_part = (s_cos_loaded >= 0) ? start_lba : 0xFFFFFFFFu;
+        if (s_cos_loaded < 0) { fs_set_part_base(0); return VFS_E_IO; }
+        return 0;
+    }
+    fs_set_part_base(0);
+    if (sector_count == 0) return VFS_E_NODRIVE;
+    if (fat32_format(start_lba, sector_count, 0) != 0) return VFS_E_TOOSMALL;
+    for (int i = 0; i < DEFAULT_DIR_COUNT; i++) {
+        fat32_create_dir(g_fat32.root_cluster, s_default_dirs[i]);
+    }
+    fat32_unmount();
+    hdr_clear(drive, VFS_FS_FAT32, start_lba);
+    return 0;
+}
+
+static int do_mount_part(int drive, int index, const char* t, int boot) {
+    int is_root = (strcmp(t, "/") == 0);
+    if (is_root) {
+        if (s_root) return VFS_E_BUSY;
+    } else {
+        if (!s_root) return VFS_E_NOROOT;
+        if (!target_ok(t)) return VFS_E_TARGET;
+        if (find_mount_exact(t)) return VFS_E_BUSY;
+    }
+    part_entry_t table[PART_MAX];
+    if (part_table_read(drive, table) != 0) return VFS_E_NODRIVE;
+    if (index < 0 || index >= PART_MAX || !table[index].used) return VFS_E_NOFS;
+    int fs;
+    if (table[index].type == PART_TYPE_FAT32) fs = VFS_FS_FAT32;
+    else if (table[index].type == PART_TYPE_COS) fs = VFS_FS_COSFS;
+    else return VFS_E_FSNAME;
+    uint32_t part = table[index].start_lba;
+
+    vfs_mount_t* slot = free_slot();
+    if (!slot) return VFS_E_BUSY;
+    int r;
+    if (!is_root) {
+        if (path_within(t, "/mount")) {
+            r = ensure_dir_abs("/mount");
+            if (r) return r;
+        }
+        r = ensure_dir_abs(t);
+        if (r) return r;
+    }
+    r = mount_backend(slot, drive, fs, part);
+    if (r) return r;
+    strcpy(slot->mountpoint, t);
+    slot->used = 1;
+    slot->seq = ++s_seq;
+    if (is_root) {
+        slot->is_root = 1;
+        s_root = slot;
+        if (!boot) {
+            for (int i = 0; i < DEFAULT_DIR_COUNT; i++) {
+                char p[VFS_PATH_MAX];
+                strcpy(p, "/");
+                strcat(p, s_default_dirs[i]);
+                ensure_dir_abs(p);
+            }
+            r = persist();
+            if (r) {
+                backend_unmount(slot);
+                slot->used = 0;
+                s_root = 0;
+                return r;
+            }
+        }
+        set_cwd_default();
+    } else if (!boot) {
+        persist();
+    }
     return 0;
 }
 
@@ -1085,6 +1187,81 @@ int vfs_format(const char* drive, const char* fsname) {
     return r;
 }
 
+static int partition_mounted(int drive, uint32_t start_lba) {
+    for (int i = 0; i < VFS_MAX_MOUNTS; i++) {
+        if (s_mounts[i].used && s_mounts[i].drive == drive && s_mounts[i].part_lba == start_lba) return 1;
+    }
+    return 0;
+}
+
+int vfs_part_create(const char* drive, int index, uint32_t start_mb, uint32_t size_mb, const char* fsname) {
+    int d = vfs_parse_drive(drive);
+    if (d < 0) return VFS_E_NODRIVE;
+    uint8_t type;
+    if (!fsname) return VFS_E_FSNAME;
+    if (strcasecmp(fsname, "cosfs") == 0 || strcasecmp(fsname, "cos") == 0) type = PART_TYPE_COS;
+    else if (strcasecmp(fsname, "fat32") == 0 || strcasecmp(fsname, "fat") == 0) type = PART_TYPE_FAT32;
+    else return VFS_E_FSNAME;
+    if (size_mb == 0) return VFS_E_TOOSMALL;
+    vfs_lock();
+
+    uint32_t start_lba = start_mb * 2048u;
+    uint32_t sector_count = size_mb * 2048u;
+    int r = part_create(d, index, start_lba, sector_count, type);
+    vfs_unlock();
+    if (r == -2) return VFS_E_BUSY;
+    if (r != 0) return VFS_E_TOOSMALL;
+    return 0;
+}
+
+int vfs_part_delete(const char* drive, int index) {
+    int d = vfs_parse_drive(drive);
+    if (d < 0) return VFS_E_NODRIVE;
+    vfs_lock();
+    part_entry_t table[PART_MAX];
+    int r = part_table_read(d, table);
+    if (r == 0) {
+        if (index < 0 || index >= PART_MAX || !table[index].used) r = VFS_E_NOENT;
+        else if (partition_mounted(d, table[index].start_lba)) r = VFS_E_MOUNTED;
+        else r = part_delete(d, index);
+    }
+    vfs_unlock();
+    return r;
+}
+
+int vfs_format_part(const char* drive, int index, const char* fsname) {
+    int d = vfs_parse_drive(drive);
+    if (d < 0) return VFS_E_NODRIVE;
+    int fs;
+    if (!fsname) return VFS_E_FSNAME;
+    if (strcasecmp(fsname, "cosfs") == 0 || strcasecmp(fsname, "cos") == 0) fs = VFS_FS_COSFS;
+    else if (strcasecmp(fsname, "fat32") == 0 || strcasecmp(fsname, "fat") == 0) fs = VFS_FS_FAT32;
+    else return VFS_E_FSNAME;
+    vfs_lock();
+    part_entry_t table[PART_MAX];
+    int r = part_table_read(d, table);
+    if (r == 0) {
+        if (index < 0 || index >= PART_MAX || !table[index].used) r = VFS_E_NOENT;
+        else if (partition_mounted(d, table[index].start_lba)) r = VFS_E_MOUNTED;
+        else r = do_format_part(d, fs, table[index].start_lba, table[index].sector_count);
+    } else {
+        r = VFS_E_NODRIVE;
+    }
+    vfs_unlock();
+    return r;
+}
+
+int vfs_mount_part(const char* drive, int index, const char* target) {
+    int d = vfs_parse_drive(drive);
+    if (d < 0) return VFS_E_NODRIVE;
+    vfs_lock();
+    char t[VFS_PATH_MAX];
+    int r = normalize(target, t);
+    if (!r) r = do_mount_part(d, index, t, 0);
+    vfs_unlock();
+    return r;
+}
+
 int vfs_mount_count(void) {
     vfs_lock();
     int n = 0;
@@ -1103,6 +1280,7 @@ int vfs_mount_get(int index, vfs_mount_info_t* out) {
             out->drive = s_mounts[i].drive;
             out->fs = s_mounts[i].fs;
             out->is_root = s_mounts[i].is_root;
+            out->part_lba = s_mounts[i].part_lba;
             strcpy(out->mountpoint, s_mounts[i].mountpoint);
             r = 0;
             break;

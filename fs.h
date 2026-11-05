@@ -21,23 +21,23 @@ typedef struct {
 } __attribute__((packed)) superblock_t;
 
 typedef struct {
-    uint32_t size;    
-    uint32_t direct[INODE_DIRECT]; 
+    uint32_t size;
+    uint32_t direct[INODE_DIRECT];
     uint32_t single_indirect;
     uint32_t double_indirect;
     uint32_t triple_indirect;
-    uint8_t  type;         
+    uint8_t  type;
     char main_tag[TAG_LEN];
     char tags[MAX_TAGS][TAG_LEN];
     uint8_t unused[15];
 } __attribute__((packed)) inode_t;
 
 typedef struct {
-    uint8_t  drive_id;  
-    uint16_t ata_base;  
-    uint8_t  is_slave;    
-    uint32_t total_sectors; 
-    superblock_t sb;       
+    uint8_t  drive_id;
+    uint16_t ata_base;
+    uint8_t  is_slave;
+    uint32_t total_sectors;
+    superblock_t sb;
     uint8_t* block_bitmap;
     uint8_t  inode_bitmap[INODE_BITMAP_SIZE];
     uint32_t block_bitmap_bytes;
@@ -52,6 +52,10 @@ void init_fs(void);
 void select_drive(uint16_t base, uint8_t slave);
 void block_read(uint32_t lba, uint8_t* buf);
 void block_write(uint32_t lba, const uint8_t* buf);
+
+void fs_set_part_base(uint32_t lba);
+
+void fs_set_format_limit(uint32_t sectors);
 void load_block_bitmap(void);
 void save_block_bitmap(void);
 void load_inode_bitmap(void);

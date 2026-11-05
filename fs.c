@@ -37,6 +37,16 @@ static uint32_t block_bitmap_sectors = 0;
 static uint32_t inode_bitmap_sectors = 0;
 static uint32_t block_bitmap_bytes = 0;
 int g_current_drive = 0;
+static uint32_t g_part_base = 0;
+static uint32_t g_format_limit = 0;
+
+void fs_set_part_base(uint32_t lba) {
+    g_part_base = lba;
+}
+
+void fs_set_format_limit(uint32_t sectors) {
+    g_format_limit = sectors;
+}
 
 struct dirent {
     uint32_t inode;
@@ -86,6 +96,7 @@ int ata_wait_drq(uint16_t base) {
 }
 
 void block_read(uint32_t lba, uint8_t* buf) {
+    lba += g_part_base;
     if (current_ata_base == SATA_DRIVE_MARKER) {
         if (ahci_read_sectors(current_is_slave, lba, 1, buf) != 0) {
             memset(buf, 0, SECTOR_SIZE);
@@ -112,6 +123,7 @@ void block_read(uint32_t lba, uint8_t* buf) {
 }
 
 void block_write(uint32_t lba, const uint8_t* buf) {
+    lba += g_part_base;
     if (current_ata_base == SATA_DRIVE_MARKER) {
         ahci_write_sectors(current_is_slave, lba, 1, buf);
         return;
@@ -124,7 +136,7 @@ void block_write(uint32_t lba, const uint8_t* buf) {
     outb(current_ata_base + ATA_REG_LBA0, lba & 0xFF);
     outb(current_ata_base + ATA_REG_LBA1, (lba >> 8) & 0xFF);
     outb(current_ata_base + ATA_REG_LBA2, (lba >> 16) & 0xFF);
-    outb(current_ata_base + ATA_REG_CMD, ATA_CMD_WRITE);    
+    outb(current_ata_base + ATA_REG_CMD, ATA_CMD_WRITE);
     if (ata_wait_drq(current_ata_base) < 0) return;
     outsw(current_ata_base + ATA_REG_DATA, buf, SECTOR_SIZE / 2);
 }
@@ -240,6 +252,9 @@ void format_fs() {
     g_superblock.magic = 0x5A4C534A;
     g_superblock.block_size = SECTOR_SIZE;
     g_superblock.total_blocks = g_drives[g_current_drive].total_sectors;
+    if (g_format_limit != 0 && g_format_limit < g_superblock.total_blocks) {
+        g_superblock.total_blocks = g_format_limit;
+    }
     if (g_superblock.total_blocks > 0xFFFFFFFEULL) {
         g_superblock.total_blocks = 0xFFFFFFFEULL;
     }
@@ -247,7 +262,7 @@ void format_fs() {
     if (g_superblock.inode_count > (uint64_t)INODE_BITMAP_SIZE * 8) {
         g_superblock.inode_count = (uint32_t)(INODE_BITMAP_SIZE * 8);
     }
-    g_superblock.inode_count = (g_superblock.inode_count + 7) & ~7; 
+    g_superblock.inode_count = (g_superblock.inode_count + 7) & ~7;
     if (g_superblock.inode_count == 0) g_superblock.inode_count = 8;
     g_superblock.bitmap_start = 1;
     block_bitmap_bytes = (uint32_t)((g_superblock.total_blocks + 7) / 8);
@@ -287,6 +302,9 @@ void qformat_fs(void) {
     g_superblock.magic = 0x5A4C534A;
     g_superblock.block_size = SECTOR_SIZE;
     g_superblock.total_blocks = g_drives[g_current_drive].total_sectors;
+    if (g_format_limit != 0 && g_format_limit < g_superblock.total_blocks) {
+        g_superblock.total_blocks = g_format_limit;
+    }
     if (g_superblock.total_blocks > 0xFFFFFFFEULL) {
         g_superblock.total_blocks = 0xFFFFFFFEULL;
     }
@@ -294,7 +312,7 @@ void qformat_fs(void) {
     if (g_superblock.inode_count > (uint64_t)INODE_BITMAP_SIZE * 8) {
         g_superblock.inode_count = (uint32_t)(INODE_BITMAP_SIZE * 8);
     }
-    g_superblock.inode_count = (g_superblock.inode_count + 7) & ~7; 
+    g_superblock.inode_count = (g_superblock.inode_count + 7) & ~7;
     if (g_superblock.inode_count == 0) g_superblock.inode_count = 8;
     g_superblock.bitmap_start = 1;
     block_bitmap_bytes = (uint32_t)((g_superblock.total_blocks + 7) / 8);
@@ -307,7 +325,7 @@ void qformat_fs(void) {
     for (uint32_t i = 0; i < inode_bitmap_sectors; i++) {
         block_write(inb_start + i, zero_sector);
     }
-    uint32_t num_inode_blocks = 64; 
+    uint32_t num_inode_blocks = 64;
     if (num_inode_blocks > inode_table_blocks) num_inode_blocks = inode_table_blocks;
     for (uint32_t i = 0; i < num_inode_blocks; i++) {
         block_write(g_superblock.inode_start + i, zero_sector);
@@ -345,7 +363,7 @@ void drives() {
             uint16_t base = ports[p];
             if (inb(base + 7) == 0xFF) continue;
             uint32_t sectors = ata_get_total_sectors_dev(base, s);
-            if (sectors > 0 && sectors < 0xFFFFFFF) { 
+            if (sectors > 0 && sectors < 0xFFFFFFF) {
                 if (g_active_drives == 0) {
                     kklogf_color("Disk 0x%x [ata], Slave %d", 0x009000, (uint32_t)base, (uint32_t)s);
                 }
@@ -383,24 +401,24 @@ void create_defdirs() {
 void init_fs() {
     if (g_active_drives > 4) g_active_drives = 0;
     if (g_active_drives == 0) return;
-    
+
     select_drive(g_drives[g_current_drive].ata_base, g_drives[g_current_drive].is_slave);
-    
+
     uint8_t sb_buf[SECTOR_SIZE];
     block_read(SUPERBLOCK_LBA, sb_buf);
     memcpy(&g_superblock, sb_buf, sizeof(superblock_t));
-    
+
     const uint32_t FS_MAGIC = 0x5A4C534A;
     if (g_superblock.magic != FS_MAGIC) return;
-    
+
     block_bitmap_bytes = (uint32_t)((g_superblock.total_blocks + 7) / 8);
     block_bitmap_sectors = (block_bitmap_bytes + SECTOR_SIZE - 1) / SECTOR_SIZE;
     inode_bitmap_sectors = ((g_superblock.inode_count + 7) / 8 + SECTOR_SIZE - 1) / SECTOR_SIZE;
     inode_table_blocks = (uint32_t)((g_superblock.inode_count * INODE_SIZE + SECTOR_SIZE - 1) / SECTOR_SIZE);
-    
+
     load_block_bitmap();
     load_inode_bitmap();
-    
+
     inode_t root;
     read_inode(ROOT_INODE, &root);
     if (root.type != 2) {
@@ -440,12 +458,12 @@ void free_inode(int idx) {
 }
 
 int dir_lookup(inode_t* dir, const char* name) {
-    if (dir->type != 2) return -1;    
+    if (dir->type != 2) return -1;
     uint8_t buf[SECTOR_SIZE];
     int entries_per_block = SECTOR_SIZE / sizeof(struct dirent);
     for (int b = 0; b < 12; b++) {
         uint32_t lba = dir->direct[b];
-        if (lba == 0) break; 
+        if (lba == 0) break;
         block_read(lba, buf);
         struct dirent* entries = (struct dirent*)buf;
         for (int i = 0; i < entries_per_block; i++) {
@@ -455,7 +473,7 @@ int dir_lookup(inode_t* dir, const char* name) {
                 return (int)entries[i].inode;
             }
         }
-    }    
+    }
     return -1;
 }
 
@@ -464,7 +482,7 @@ int dir_add(uint32_t dir_inode_id, inode_t* dir, const char* name, uint32_t inod
     for (int b = 0; b < 12; b++) {
         if (dir->direct[b] == 0) {
             uint32_t new_block = alloc_block();
-            if (new_block == 0) return -1; 
+            if (new_block == 0) return -1;
             dir->direct[b] = new_block;
             memset(buf, 0, SECTOR_SIZE);
             write_inode(dir_inode_id, dir);
@@ -473,14 +491,14 @@ int dir_add(uint32_t dir_inode_id, inode_t* dir, const char* name, uint32_t inod
         }
         struct dirent* entries = (struct dirent*)buf;
         for (int i = 0; i < (SECTOR_SIZE / sizeof(struct dirent)); i++) {
-            if (entries[i].inode == 0) { 
+            if (entries[i].inode == 0) {
                 entries[i].inode = inode_idx;
                 strncpy(entries[i].name, name, sizeof(entries[i].name) - 1);
                 entries[i].name[sizeof(entries[i].name) - 1] = '\0';
                 block_write(dir->direct[b], buf);
-                return 0; 
+                return 0;
             }
-        }    
+        }
     }
     return -1;
 }
@@ -490,7 +508,7 @@ int fs_change_drive(int drive_id) {
         return -1;
     }
     g_current_drive = drive_id;
-    init_fs(); 
+    init_fs();
     return 0;
 }
 
@@ -555,7 +573,7 @@ uint32_t get_physical_block(uint32_t inode_idx, inode_t* node, uint32_t logical_
             write_inode(inode_idx, node);
         }
         if (node->single_indirect == 0) return 0;
-        
+
         block_read(node->single_indirect, (uint8_t*)ptrs);
         if (ptrs[logical_idx] == 0 && do_alloc) {
             ptrs[logical_idx] = alloc_block();
@@ -627,7 +645,7 @@ uint32_t get_physical_block(uint32_t inode_idx, inode_t* node, uint32_t logical_
             l3_ptrs[l3_idx] = alloc_block();
             block_write(l2_ptrs[l2_idx], (uint8_t*)l3_ptrs);
         }
-        
+
         return l3_ptrs[l3_idx];
     }
     return 0;
@@ -643,7 +661,7 @@ int fs_write(uint32_t inode_idx, uint32_t offset, const uint8_t* data, size_t le
         uint32_t block_index = current_global_offset / SECTOR_SIZE;
         uint32_t offset_in_block = current_global_offset % SECTOR_SIZE;
         uint32_t phys_block = get_physical_block(inode_idx, &node, block_index, 1);
-        if (phys_block == 0) return -1; 
+        if (phys_block == 0) return -1;
         if (offset_in_block > 0 || (len - written) < SECTOR_SIZE) {
             block_read(phys_block, buf);
         }
