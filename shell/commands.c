@@ -4,10 +4,8 @@
 #include "part.h"
 #include <stdint.h>
 #include "reboot.h"
-#include "diskinfo.h"
 #include "vfs.h"
 #include "fcntl.h"
-#include "library.h"
 #include "klog.h"
 #include "string.h"
 #include "rtc.h"
@@ -15,19 +13,16 @@
 #include "pmm.h"
 #include "pci.h"
 #include "app.h"
-#include "ac97.h"
-#include "speaker.h"
 #include "task.h"
 #include "usb.h"
 #include "usbhid.h"
 #include "pl2303.h"
-#include "pump.h"
 #include "serial.h"
 #include "tccport/tcc_kernel.h"
 #include "elf.h"
+#include "env.h"
 #include "ring3fs.h"
 #include "unistd.h"
-#include "env.h"
 
 #define CHUNK_SIZE 65532
 void cmd_cd(int argc, char** argv);
@@ -139,13 +134,11 @@ void cmd_mem(int argc, char** argv) {
 static void cmd_ac97_stop(int argc, char** argv) {
     (void)argc;
     (void)argv;
-    ac97_stop();
 }
 
 static void cmd_ac97_pause(int argc, char** argv) {
     (void)argc;
     (void)argv;
-    ac97_pause();
 }
 
 void cmd_meow(int argc, char** argv) {
@@ -1323,7 +1316,7 @@ void cmd_open(int argc, char** argv) {
     char* dot = strrchr(filename, '.');
     if (dot != NULL) {
         if (strcmp(dot, ".wav") == 0) {
-            play_wav_file_jmp(filename);
+            kklogf("WAV playback unavailable: missing audio implementation\n");
         }
         else if (strcmp(dot, ".txt") == 0) {
             cmd_read(argc, argv);
@@ -1400,15 +1393,8 @@ void cmd_printenv(int argc, char** argv) {
 }
 
 void cmd_ac97_set_volume(int argc, char** argv) {
-    if (argc < 2) {
-        kklog("Usage: vol <0-31>\n");
-        return;
-    }
-    int val = atoi(argv[1]);
-    if (val < 0) val = 0;
-    if (val > 31) val = 31;
-    uint8_t vol = (uint8_t)val;
-    ac97_set_volume(vol);
+    (void)argc;
+    (void)argv;
 }
 uint8_t timezone = 0;
 
@@ -1431,60 +1417,28 @@ void cmd_send_serial(int argc, char** argv) {
     }
 }
 
-static void pump_report(const char* label, int r, const char* reply) {
-    if (r < 0) {
-        klog_status("PUMP: NO REPLY (check adapter / serial enable link)", 0xFF0000);
-        return;
-    }
-    kklogf("%s -> %s\n", label, reply);
-}
-
 void cmd_pumpon(int argc, char** argv) {
     (void)argc; (void)argv;
-    if (!pump_is_ready()) { klog_status("PUMP: NO USB-SERIAL ADAPTER ATTACHED", 0xFF0000); return; }
-    char reply[PUMP_MAX_MSG];
-    int r = pump_start(reply, sizeof(reply));
-    pump_report("start", r, reply);
 }
 
 void cmd_pumpoff(int argc, char** argv) {
     (void)argc; (void)argv;
-    if (!pump_is_ready()) { klog_status("PUMP: NO USB-SERIAL ADAPTER ATTACHED", 0xFF0000); return; }
-    char reply[PUMP_MAX_MSG];
-    int r = pump_stop(reply, sizeof(reply));
-    pump_report("stop", r, reply);
 }
 
 void cmd_pumpspeed(int argc, char** argv) {
     (void)argc; (void)argv;
-    if (!pump_is_ready()) { klog_status("PUMP: NO USB-SERIAL ADAPTER ATTACHED", 0xFF0000); return; }
-    char reply[PUMP_MAX_MSG];
-    int r = pump_query_speed(reply, sizeof(reply));
-    pump_report("speed", r, reply);
 }
 
 void cmd_pumpfull(int argc, char** argv) {
     (void)argc; (void)argv;
-    if (!pump_is_ready()) { klog_status("PUMP: NO USB-SERIAL ADAPTER ATTACHED", 0xFF0000); return; }
-    char reply[PUMP_MAX_MSG];
-    int r = pump_target_full_speed(reply, sizeof(reply));
-    pump_report("target-full", r, reply);
 }
 
 void cmd_pumpstandby(int argc, char** argv) {
     (void)argc; (void)argv;
-    if (!pump_is_ready()) { klog_status("PUMP: NO USB-SERIAL ADAPTER ATTACHED", 0xFF0000); return; }
-    char reply[PUMP_MAX_MSG];
-    int r = pump_target_standby_speed(reply, sizeof(reply));
-    pump_report("target-standby", r, reply);
 }
 
 void cmd_pumptype(int argc, char** argv) {
     (void)argc; (void)argv;
-    if (!pump_is_ready()) { klog_status("PUMP: NO USB-SERIAL ADAPTER ATTACHED", 0xFF0000); return; }
-    char reply[PUMP_MAX_MSG];
-    int r = pump_query_pump_type(reply, sizeof(reply));
-    pump_report("type", r, reply);
 }
 
 void cmd_pumpcmd(int argc, char** argv) {
@@ -1492,15 +1446,7 @@ void cmd_pumpcmd(int argc, char** argv) {
         kklog("Usage: pumpcmd <!|?> <BODY, e.g. C852 1>\n");
         return;
     }
-    if (!pump_is_ready()) { klog_status("PUMP: NO USB-SERIAL ADAPTER ATTACHED", 0xFF0000); return; }
-    char start = argv[1][0];
-    if (start != '!' && start != '?') {
-        kklog("First arg must be '!' (store/command) or '?' (query)\n");
-        return;
-    }
-    char reply[PUMP_MAX_MSG];
-    int r = pump_send_command(start, argv[2], reply, sizeof(reply));
-    pump_report("pumpcmd", r, reply);
+    (void)argc; (void)argv;
 }
 
 extern volatile uint32_t system_ticks;
@@ -1573,7 +1519,6 @@ command_t commands[] = {
     {"dirname", cmd_dirname},
     {"which", cmd_which},
     {"date", cmd_time},
-    {"lib", library},
     {"wr", cmd_wr},
     {"time", cmd_time},
     {"format", cmd_format},
@@ -1588,18 +1533,8 @@ command_t commands[] = {
     {"cd", cmd_cd},
     {"usb", cmd_usb},
     {"open", cmd_open},
-    {"mustop", cmd_ac97_stop},
-    {"mupause", cmd_ac97_pause},
-    {"vol", cmd_ac97_set_volume},
     {"sett", cmd_set_timezone},
     {"ss", cmd_send_serial},
-    {"pumpon", cmd_pumpon},
-    {"pumpoff", cmd_pumpoff},
-    {"pumpspeed", cmd_pumpspeed},
-    {"pumpfull", cmd_pumpfull},
-    {"pumpstandby", cmd_pumpstandby},
-    {"pumptype", cmd_pumptype},
-    {"pumpcmd", cmd_pumpcmd},
     {"blink", cmd_blink},
     {"debug", cmd_debug},
     {"cc", cmd_cc},

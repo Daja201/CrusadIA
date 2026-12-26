@@ -42,7 +42,7 @@ Works as pruiority based scheduling, more priority task gets more time. Kernel a
 **Terminal.c** is a shell that reads keystrokes, keeps a small command history and tokenizes the typed line into argv/argc, then looks the first word up in a table of registered commands (commands.c/commands.h) and calls the matching function.
 
 ## TinyCC
-I've ported Tiny CC C compiler into COS, you can use cc shell command to compile c files and run them inside COS. 
+I've ported Tiny CC C compiler into COS, you can use cc shell command to compile c files and run them inside COS.
 
 ## Issues
 - shit documentation

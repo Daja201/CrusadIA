@@ -6,7 +6,6 @@
 #include <stdarg.h>
 #include "commands.h"
 #include "string.h"
-#include "diskinfo.h"
 #include "fs.h"
 #include "pmm.h"
 #include "rtc.h"

@@ -1,3 +1,4 @@
+
 UNAME_S := $(shell uname -s)
 
 NASM = nasm
@@ -16,17 +17,19 @@ else
     GRUB_MKRESCUE = grub-mkrescue
     QEMU_ACCEL   = -enable-kvm
     QEMU_AUDIO   = -audiodev pa,id=snd0
-    QEMU_DISPLAY = -display gtk,zoom-to-fit=on,full-screen=on
+	QEMU_DISPLAY = -display gtk,zoom-to-fit=on,full-screen=off
 endif
 
 NASM_FLAGS = -f elf32
 GCC_INC := $(shell $(CC) -m32 -print-file-name=include)
-CFLAGS = -m32 -ffreestanding -c -fno-builtin -nostdinc -isystem $(GCC_INC) -I.
+CFLAGS = -m32 -ffreestanding -c -fno-builtin -nostdinc -isystem $(GCC_INC) -I. $(PROJECT_INCLUDE_DIRS)
 LD_FLAGS = -m elf_i386 -T link.ld
 
-C_SRC := $(wildcard *.c)
-ASM_SRC := $(wildcard *.s)
-OBJ := $(patsubst %.c,%.o,$(C_SRC)) $(patsubst %.s,%.o,$(ASM_SRC))
+PROJECT_INCLUDE_DIRS = -Iarch -Imm -Ikernel -Idrivers -Idrivers/usb -Ifs -Ishell -Iapps -Ilib
+PROJECT_SOURCE_DIRS = arch mm kernel drivers drivers/usb fs shell apps lib
+C_SRC := $(foreach dir,$(PROJECT_SOURCE_DIRS),$(wildcard $(dir)/*.c))
+ASM_SRC := $(wildcard arch/*.s)
+OBJ := $(C_SRC:.c=.o) $(ASM_SRC:.s=.o)
 ISO_DIR = iso
 GRUB_DIR = $(ISO_DIR)/boot/grub
 ISO = os.iso
@@ -53,7 +56,7 @@ endif
 TCCPORT = tccport
 TCC_GEN = $(TCCPORT)/gen
 TCC_CFLAGS = -m32 -ffreestanding -c -fno-builtin -nostdinc -isystem $(GCC_INC) \
-             -I$(TCCPORT)/include -I. -I$(TCC_GEN) -I$(TCCPORT) -I$(TCC_DIR) \
+             -I$(TCCPORT)/include -I. $(PROJECT_INCLUDE_DIRS) -I$(TCC_GEN) -I$(TCCPORT) -I$(TCC_DIR) \
              -O2 -w -fno-strict-aliasing -fno-stack-protector -fno-pie -fcf-protection=none \
              -mno-sse -mno-mmx -fno-tree-loop-distribute-patterns
 TCC_OBJ = $(TCC_DIR)/libtcc.o $(TCCPORT)/tcc1.o $(TCCPORT)/tcc_libc.o \
@@ -101,7 +104,7 @@ $(ISO): $(KERNEL)
 	$(GRUB_MKRESCUE) -o $(ISO) $(ISO_DIR)
 
 clean:
-	rm -f *.o $(KERNEL) $(ISO)
+	rm -f *.o $(OBJ) $(KERNEL) $(ISO)
 	rm -f $(TCC_DIR)/*.o $(TCCPORT)/*.o
 	rm -rf $(TCC_GEN)
 	rm -rf $(ISO_DIR)

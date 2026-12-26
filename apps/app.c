@@ -36,7 +36,6 @@ void app(const char *app_name, const char *attrib) {
     }
 }
 
-
 static int scriber_cap = 0;
 
 static void scriber_ensure_cap(int needed) {

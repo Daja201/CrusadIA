@@ -13,7 +13,6 @@
 #include "gdt.h"
 #include "task.h"
 #include "io.h"
-#include "ac97.h"
 #include "usb.h"
 #include "serial.h"
 #include "usbhid.h"
@@ -100,8 +99,6 @@ void kmain(unsigned long mb_magic, unsigned long mb_info) {
     tss_allow_io_range(0x170, 8);
     create_task(kernel_task_main, 2);
     klog_status("MULTITASKING OK", 0x00FF00);
-    ac97_init();
-    klog_status("AC97 DRIVER OK", 0x00FF00);
     usb_pci_init();
     klog_status("USB OK", 0x00FF00);
     ps2_init();
