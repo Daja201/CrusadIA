@@ -12,7 +12,7 @@ This operating system is build by an IT high school student. First version of th
 My friends L.M.<3 with her crazy ideas and D.C. with his support.
 
 ## How to compile and run
-Use **make a** to compile, you'll need to install all tgbe 
+Use **make a** to compile, you'll need to install all tools like gcc etc.
 
-## How does it boot?
-Well, i hella don't know. 
+## How does it work?
+Well, i really don't know. 
