@@ -100,7 +100,7 @@ void execute_command(char* line) {
         return;
     }
     if (tcc_guest_blocking) {
-        klog("a cc/guidemo program is already running, ignoring input\n");
+        klog("a cc program is already running, ignoring input\n");
         return;
     }
     for (int i = 0; i < command_count; i++) { 

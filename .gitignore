@@ -5,7 +5,6 @@ os.iso
 *.iso
 *.o
 kernel.elf
-os.iso
 iso/
 tccport/gen/
-*.img
+tools/cosfs

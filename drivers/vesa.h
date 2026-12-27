@@ -28,7 +28,6 @@ void vesa_draw_hor(int x, int y, int a, uint32_t col );
 extern int vesa_ready;
 extern int screen_app_mode;
 void screen_appmode(void);
-void clock_draw();
 void mouse_draw();
 void vesa_draw_button(int x, int y, int w, int h, uint32_t color, const char* label, void (*on_click)(void));
 void vesa_buttons_clear(void);

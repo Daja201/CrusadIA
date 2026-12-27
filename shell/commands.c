@@ -16,14 +16,12 @@
 #include "usb.h"
 #include "usbhid.h"
 #include "pl2303.h"
-#include "serial.h"
 #include "tccport/tcc_kernel.h"
 #include "elf.h"
 #include "env.h"
 #include "ring3fs.h"
 #include "unistd.h"
 
-#define CHUNK_SIZE 65532
 void cmd_cd(int argc, char** argv);
 void cmd_dl(int argc, char** argv);
 void cmd_mf(int argc, char** argv);
@@ -38,31 +36,11 @@ void cmd_sqlite(int argc, char** argv);
 extern uint32_t pci_config_read(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset);
 extern void pci_config_write(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset, uint32_t value);
 
-static uint8_t wav_audio_buffer[65536] __attribute__((aligned(8)));
-static uint8_t streaming_buffer[CHUNK_SIZE] __attribute__((aligned(8)));
-
-struct ac97_bdl_entry {
-    uint32_t buffer_addr;
-    uint16_t length;
-    uint16_t flags;
-} __attribute__((packed));
-
-static struct ac97_bdl_entry bdl[1] __attribute__((aligned(8)));
-static int16_t audio_buffer[32000];
-
-#define CHUNK_SECTORS 128
-static uint8_t raw_wav_buffer[CHUNK_SECTORS * 512] __attribute__((aligned(8)));
-
 void cmd_help(int argc, char** argv) {
     kklog_color("Welcome to Crusader OS made by David Zapletal", 0xFF0000);
     kklog_color("Source code shoould be available on: https://github.com/Daja201/Crusader-OS-v03", 0xFF0000);
     kklog_color("Feel free to copy and change source code for yourself.", 0xFF0000);
     kklog_color("Run command: 'lib' for info about commands and whole system.", 0xFF0000);
-}
-
-void busy_ms(int ms) {
-    volatile unsigned int iter = 8000 * ms;
-    for (volatile unsigned int i = 0; i < iter; i++) asm volatile ("nop");
 }
 
 void cmd_cow(int argc, char** argv) {
@@ -88,7 +66,6 @@ void cmd_cow(int argc, char** argv) {
     int top_y = 10;
     int bottom_y = (int)screen_height - 60;
     const int frames_per_jump = 30;
-    const int ms_per_frame = 60;
     int prev_y = top_y;
 
     for (int iteration = 0; iteration < 10; iteration++) {
@@ -102,7 +79,6 @@ void cmd_cow(int argc, char** argv) {
                 }
             }
             vesa_swap();
-            busy_ms(ms_per_frame);
             prev_y = current_y;
         }
         for (int step = frames_per_jump; step >= 0; step--) {
@@ -115,7 +91,6 @@ void cmd_cow(int argc, char** argv) {
                 }
             }
             vesa_swap();
-            busy_ms(ms_per_frame);
             prev_y = current_y;
         }
     }
@@ -128,16 +103,6 @@ void cmd_mem(int argc, char** argv) {
     (void)argv;
     uint32_t free_kb = pmm_count_mem();
     klogf("Free memory: %d KB (%d MB)\n", free_kb, free_kb / 1024);
-}
-
-static void cmd_ac97_stop(int argc, char** argv) {
-    (void)argc;
-    (void)argv;
-}
-
-static void cmd_ac97_pause(int argc, char** argv) {
-    (void)argc;
-    (void)argv;
 }
 
 void cmd_meow(int argc, char** argv) {
@@ -258,7 +223,6 @@ void cmd_time(int argc, char** argv) {
 void cmd_shutdown(int argc, char** argv) {
     kklog_color("\nPREPARING FS...\n", 0xFF0000);
     vfs_shutdown();
-    busy_ms(1000);
     uint32_t screen_width = Wwidth();
     uint32_t screen_height = Hheight();
     vesa_draw_rec(0, 0, screen_width, screen_height, 0x000000);
@@ -1383,10 +1347,6 @@ void cmd_printenv(int argc, char** argv) {
     }
 }
 
-void cmd_ac97_set_volume(int argc, char** argv) {
-    (void)argc;
-    (void)argv;
-}
 uint8_t timezone = 0;
 
 void cmd_set_timezone(int argc, char** argv) {
@@ -1396,57 +1356,6 @@ void cmd_set_timezone(int argc, char** argv) {
     }
     int val = atoi(argv[1]);
     timezone = (uint8_t)val;
-}
-
-void cmd_send_serial(int argc, char** argv) {
-    if (argc < 2) {
-        kklog("Usage: ss <string>\n");
-        return;
-    }
-    for (char *p = argv[1]; *p; p++) {
-        write_serial(*p);
-    }
-}
-
-void cmd_pumpon(int argc, char** argv) {
-    (void)argc; (void)argv;
-}
-
-void cmd_pumpoff(int argc, char** argv) {
-    (void)argc; (void)argv;
-}
-
-void cmd_pumpspeed(int argc, char** argv) {
-    (void)argc; (void)argv;
-}
-
-void cmd_pumpfull(int argc, char** argv) {
-    (void)argc; (void)argv;
-}
-
-void cmd_pumpstandby(int argc, char** argv) {
-    (void)argc; (void)argv;
-}
-
-void cmd_pumptype(int argc, char** argv) {
-    (void)argc; (void)argv;
-}
-
-void cmd_pumpcmd(int argc, char** argv) {
-    if (argc < 3) {
-        kklog("Usage: pumpcmd <!|?> <BODY, e.g. C852 1>\n");
-        return;
-    }
-    (void)argc; (void)argv;
-}
-
-extern volatile uint32_t system_ticks;
-
-static void delay_ms(uint32_t ms) {
-    uint32_t target = system_ticks + ms;
-    while (system_ticks < target) {
-        asm volatile("hlt");
-    }
 }
 
 command_t commands[] = {
@@ -1498,9 +1407,7 @@ command_t commands[] = {
     {"usb", cmd_usb},
     {"open", cmd_open},
     {"sett", cmd_set_timezone},
-    {"ss", cmd_send_serial},
     {"cc", cmd_cc},
-    {"guidemo", cmd_guidemo},
     {"showimage", cmd_showimage},
     {"exec", cmd_exec},
     {"export", cmd_export},

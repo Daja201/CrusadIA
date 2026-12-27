@@ -6,7 +6,6 @@
 #include "string.h"
 #include "usbhid.h"
 #include "pmm.h"
-#include "rtc.h"
 #include "klog.h"
 
 int c_x = 0;
@@ -423,27 +422,4 @@ void screen_appmode() {
     mouse_has_saved = 0;
     capp_x = 1;
     capp_y = 1;
-}
-
-// draws clock on bottoé right
-void clock_draw() {
-    if (!vesa_ready) return;
-    int year, month, day, hour, min, sec;
-    rtc_get_datetime(&year, &month, &day, &hour, &min, &sec);
-    char b[8];
-    sc_x = Wwidth - 56;
-    sc_y = 0;
-    itoa(hour, b, 10);
-    klogol(b, 0x009000);
-    klogol(":", 0x009000);
-    itoa(min, b, 10);
-    klogol(b, 0x009000);
-    klogol(":", 0x009000);
-    if(sec < 10){
-        b[0] = '0';
-        itoa(sec, b + 1, 10);
-    } else {
-        itoa(sec, b, 10);   
-    }
-    klogol(b, 0x009000);
 }

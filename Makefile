@@ -1,4 +1,3 @@
-
 UNAME_S := $(shell uname -s)
 
 NASM = nasm
@@ -8,7 +7,6 @@ ifeq ($(UNAME_S),Darwin)
     CC   = i686-elf-gcc
     LD   = i686-elf-ld
     GRUB_MKRESCUE = $(shell command -v i686-elf-grub-mkrescue 2>/dev/null || echo grub-mkrescue)
-    QEMU_AUDIO   = -audiodev coreaudio,id=snd0
     QEMU_DISPLAY = -display cocoa,zoom-to-fit=on,full-screen=on
 	QEMU_ACCEL = -cpu max -smp cpus=4,cores=4
 else
@@ -16,7 +14,6 @@ else
     LD   = ld
     GRUB_MKRESCUE = grub-mkrescue
     QEMU_ACCEL   = -enable-kvm
-    QEMU_AUDIO   = -audiodev pa,id=snd0
 	QEMU_DISPLAY = -display gtk,zoom-to-fit=on,full-screen=off
 endif
 
@@ -118,7 +115,6 @@ run:
 		-device ide-hd,drive=drive0,bus=ahci0.0 \
 		-drive file=disk2.img,format=raw,if=none,id=drive1 \
 		-device ide-hd,drive=drive1,bus=ahci0.1 \
-		$(QEMU_AUDIO) -device ac97,audiodev=snd0 \
 		-device pci-ohci,id=ohci \
 		-device usb-ehci,id=ehci \
 		-device qemu-xhci,id=xhci \
