@@ -3,7 +3,6 @@
 #include "klog.h"
 #include "string.h"
 #include "vesa.h"
-#include "app.h"
 #include "focus.h"
 #include "tccport/tcc_kernel.h"
 

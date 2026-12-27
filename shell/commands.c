@@ -12,7 +12,6 @@
 #include "vesa.h"
 #include "pmm.h"
 #include "pci.h"
-#include "app.h"
 #include "task.h"
 #include "usb.h"
 #include "usbhid.h"
@@ -449,14 +448,6 @@ void cmd_find(int argc, char** argv) {
         for (int i = 0; i < found_count; i++) kklogf(" - Inode: %d", results[i]);
     }
     klog("\n");
-}
-
-void cmd_app(int argc, char** argv) {
-    if (argc < 2) {
-        kklog("Usage: app <app_name> <flag (optional)>");
-        return;
-    }
-    app(argv[1], argc > 2 ? argv[2] : "");
 }
 
 void cmd_fs(int argc, char** argv) {
@@ -1458,32 +1449,6 @@ static void delay_ms(uint32_t ms) {
     }
 }
 
-void cmd_blink(int argc, char** argv) {
-    usb_device_t* dev = pl2303_get_active();
-    if (!dev) { klog_status("BLINK: NO USB-SERIAL ADAPTER ATTACHED", 0xFF0000); return; }
-
-    int times = (argc >= 2) ? atoi(argv[1]) : 5;
-    int period_ms = (argc >= 3) ? atoi(argv[2]) : 500;
-    if (times <= 0) times = 5;
-    if (period_ms <= 0) period_ms = 500;
-
-    kklogf("blink: toggling DTR x%d (%dms period)\n", times, period_ms);
-    pl2303_set_control_lines(dev, 1, 0);
-
-}
-
-void cmd_debug(int argc, char** argv) {
-    vesa_clear(0x000000);
-    klog("MOUSE X:");
-    kklogf("%d", mouse_x);
-    klog("MOUSE Y:");
-    kklogf("%d", mouse_y);
-}
-
-void cmd_scriber(int argc, char **argv) {
-    app_scriber(argc > 1 ? argv[1] : NULL);
-}
-
 command_t commands[] = {
     {"help", cmd_help},
     {"clear", cmd_clear},
@@ -1529,14 +1494,11 @@ command_t commands[] = {
     {"use", cmd_usedisk},
     {"mem", cmd_mem},
     {"shutdown", cmd_shutdown},
-    {"app", cmd_app},
     {"cd", cmd_cd},
     {"usb", cmd_usb},
     {"open", cmd_open},
     {"sett", cmd_set_timezone},
     {"ss", cmd_send_serial},
-    {"blink", cmd_blink},
-    {"debug", cmd_debug},
     {"cc", cmd_cc},
     {"guidemo", cmd_guidemo},
     {"showimage", cmd_showimage},
@@ -1545,7 +1507,6 @@ command_t commands[] = {
     {"unset", cmd_unset},
     {"printenv", cmd_printenv},
     {"sqlite", cmd_sqlite},
-    {"scriber", cmd_scriber},
 };
 
 int command_count = sizeof(commands)/sizeof(command_t);
