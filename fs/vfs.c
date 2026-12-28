@@ -276,7 +276,7 @@ static vfs_mount_t* find_mount(const char* abs, char* rel) {
         }
     }
     if (!best) return 0;
-    const char* r = abs + best_len;
+    const char* r = abs + (best_len > 1 ? best_len : 0);
     if (*r == '\0') r = "/";
     strcpy(rel, r);
     return best;
