@@ -10,8 +10,7 @@
 
 #define VFS_FS_NONE    0
 #define VFS_FS_COSFS   1
-#define VFS_FS_FAT32   2
-#define VFS_FS_RAMFS   3
+#define VFS_FS_RAMFS   2
 
 #define VFS_OK             0
 #define VFS_E_NODRIVE     -1

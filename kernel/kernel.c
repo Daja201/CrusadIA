@@ -13,17 +13,12 @@
 #include "gdt.h"
 #include "task.h"
 #include "io.h"
-#include "usb.h"
 #include "serial.h"
-#include "usbhid.h"
 #include "ps2.h"
 #include "ahci.h"
 #include "env.h"
 
-//initializes pci and searches for usb devices
-void usb_pci_init(void);
-void usb_poll_all(void);
-//volatile uint32_t timer_ticks = 0;  //var
+// volatile uint32_t timer_ticks = 0;  //var
 
 // function for calling pit on sent frequency.
 void timer_init(uint32_t frequency) {
@@ -39,16 +34,9 @@ void kernel_task_main() {
     int last_logged_sec = -1;
     for (;;) {
         int needs_redraw = 0;
-        extern volatile int usb_kbd_dirty;
         ps2_poll();
-        usb_poll_all();
-        vesa_buttons_poll();
-        if (usb_kbd_dirty) {
-            usb_kbd_dirty = 0;
-            needs_redraw = 1;
-        }
         if (mouse_dirty != 0) {
-            mouse_dirty  = 0;
+            mouse_dirty = 0;
             needs_redraw = 1;
         }
         int y, m, d, h, min, sec;
@@ -99,8 +87,6 @@ void kmain(unsigned long mb_magic, unsigned long mb_info) {
     tss_allow_io_range(0x170, 8);
     create_task(kernel_task_main, 2);
     klog_status("MULTITASKING OK", 0x00FF00);
-    usb_pci_init();
-    klog_status("USB OK", 0x00FF00);
     ps2_init();
     klog_status("PS/2 OK", 0x00FF00);
     char *argv[] = { (char*)"time", NULL };

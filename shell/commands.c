@@ -13,10 +13,6 @@
 #include "pmm.h"
 #include "pci.h"
 #include "task.h"
-#include "usb.h"
-#include "usbhid.h"
-#include "pl2303.h"
-#include "tccport/tcc_kernel.h"
 #include "elf.h"
 #include "env.h"
 #include "ring3fs.h"
@@ -31,7 +27,6 @@ void cmd_exec(int argc, char** argv);
 void cmd_export(int argc, char** argv);
 void cmd_unset(int argc, char** argv);
 void cmd_printenv(int argc, char** argv);
-void cmd_sqlite(int argc, char** argv);
 extern uint32_t pci_config_read(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset);
 extern void pci_config_write(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset, uint32_t value);
 
@@ -172,7 +167,7 @@ static void drive_label(int drive, char* out);
 
 void cmd_mkpart(int argc, char** argv) {
     if (argc < 6 || !is_fs_name(argv[5])) {
-        kklog("Usage: mkpart <drive> <index 0-3> <start_mb> <size_mb> <fat32|cos>");
+        kklog("Usage: mkpart <drive> <index 0-3> <start_mb> <size_mb> cos");
         kklog("  e.g. a small 2GB CrusadIA slice starting right after a 256MB boot area:");
         kklog("       mkpart d0 0 256 2048 cos");
         return;
@@ -246,8 +241,7 @@ void cmd_shutdown(int argc, char** argv) {
 #define FMT_MAX_MOUNTS 8
 
 static int is_fs_name(const char* s) {
-    return strcasecmp(s, "fat32") == 0 || strcasecmp(s, "fat") == 0 ||
-           strcasecmp(s, "cos") == 0 || strcasecmp(s, "cosfs") == 0;
+    return strcasecmp(s, "cos") == 0 || strcasecmp(s, "cosfs") == 0;
 }
 
 static int drive_mounts(int drive, char paths[][VFS_PATH_MAX], int max) {
@@ -402,7 +396,7 @@ void cmd_format(int argc, char** argv) {
         else drive = argv[i];
     }
     if (!drive || !fsname) {
-        kklog("Usage: format <drive> <fat32|cos>  (d0 = whole disk, d0.0 = partition 0)");
+        kklog("Usage: format <drive> <cos>  (d0 = whole disk, d0.0 = partition 0)");
         return;
     }
     kklog_color("FORMATTING...", 0xFFFF00);
@@ -554,7 +548,6 @@ static int remove_recursive(const char* path) {
     }
     return vfs_remove(path);
 }
-
 void cmd_rm(int argc, char** argv) {
     int recursive = 0, force = 0;
     const char* paths[16];
@@ -1125,37 +1118,6 @@ void cmd_mf(int argc, char** argv) {
     else kklog("directory created");
 }
 
-void cmd_usb(int argc, char** argv) {
-    int count = usb_device_count();
-    if (count == 0) {
-        kklog_color("No USB devices connected.", 0xFF0000);
-        return;
-    }
-    klogf_color("Connected USB devices: %d\n", 0x00FF00, count);
-    for (int i = 0; i < count; i++) {
-        usb_device_t* dev = usb_get_device(i);
-        if (!dev) continue;
-        klog("\n");
-        klogf_color("Device %d\n", 0xFFFF00, i);
-        klogf("  Address:      %d\n", dev->address);
-        klogf("  Speed:        %s\n", usb_speed_str(dev->speed));
-        klogf("  Vendor ID:    0x%x\n", dev->dev_desc.idVendor);
-        klogf("  Product ID:   0x%x\n", dev->dev_desc.idProduct);
-        klogf("  USB Version:  0x%x\n", dev->dev_desc.bcdUSB);
-        klogf("  Class:        %s (0x%x)\n", usb_class_str(dev->iface_class), dev->iface_class);
-        klogf("  Subclass:     0x%x\n", dev->iface_subclass);
-        klogf("  Protocol:     0x%x\n", dev->iface_protocol);
-        if (dev->hub_addr == 0) {
-            klogf("  Attached to:  root hub, port %d\n", dev->hub_port + 1);
-        } else {
-            klogf("  Attached to:  hub @addr %d, port %d\n", dev->hub_addr, dev->hub_port + 1);
-        }
-        if (dev->ep_in_addr != 0) {
-            klogf("  IN Endpoint:  0x%x (maxpkt %d, interval %d)\n", dev->ep_in_addr, dev->ep_in_maxpkt, dev->ep_in_interval);
-        }
-    }
-}
-
 #define BMP_MAX_ROW_BYTES 8192
 
 static int bmp_parse_header(uint8_t* hdr, uint32_t* data_off, int32_t* width, int32_t* height, uint16_t* bpp, uint32_t* comp) {
@@ -1257,10 +1219,6 @@ void cmd_open(int argc, char** argv) {
         else if (strcmp(dot, ".elf") == 0) {
             cmd_exec(argc, argv);
         }
-        else if (strcmp(dot, ".db") == 0 || strcmp(dot, ".sqlite") == 0 ||
-                 strcmp(dot, ".sqlite3") == 0) {
-            cmd_sqlite(argc, argv);
-        }
         else {
             klog_status("UNKNOWN EXTENSION", 0xFF0000);
         }
@@ -1277,13 +1235,6 @@ void cmd_exec(int argc, char** argv) {
     int r = elf_exec_argv(argv[1], &argv[1], argc - 1, 1);
     if (r != ELF_OK) {
         klogf_color("exec: %s: %s\n", 0xFF0000, argv[1], elf_strerror(r));
-    }
-}
-
-void cmd_sqlite(int argc, char** argv) {
-    int r = elf_exec_argv("/sqlite.elf", argv, argc, 1);
-    if (r != ELF_OK) {
-        klogf_color("sqlite: %s\n", 0xFF0000, elf_strerror(r));
     }
 }
 
@@ -1377,16 +1328,13 @@ command_t commands[] = {
     {"mem", cmd_mem},
     {"shutdown", cmd_shutdown},
     {"cd", cmd_cd},
-    {"usb", cmd_usb},
     {"open", cmd_open},
     {"sett", cmd_set_timezone},
-    {"cc", cmd_cc},
     {"showimage", cmd_showimage},
     {"exec", cmd_exec},
     {"export", cmd_export},
     {"unset", cmd_unset},
     {"printenv", cmd_printenv},
-    {"sqlite", cmd_sqlite},
 };
 
 int command_count = sizeof(commands)/sizeof(command_t);

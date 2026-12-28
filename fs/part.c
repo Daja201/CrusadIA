@@ -111,7 +111,6 @@ int part_delete(int drive, int index) {
 
 const char* part_type_name(uint8_t type) {
     switch (type) {
-        case PART_TYPE_FAT32: return "fat32";
         case PART_TYPE_COS:   return "cos";
         default:              return "unknown";
     }

@@ -1,8 +1,7 @@
-#include "ps2.h"
 #include "io.h"
 #include "klog.h"
 #include "terminal.h"
-#include "usbhid.h"
+#include "vesa.h"
 
 #define PS2_DATA        0x60
 #define PS2_STATUS      0x64
@@ -24,8 +23,6 @@
 
 #define PS2_TABLE_SIZE  84
 
-extern volatile int usb_kbd_dirty;
-
 static int g_controller = 0;
 static int g_kbd_ok = 0;
 static int g_mouse_ok = 0;
@@ -38,6 +35,39 @@ static int g_caps = 0;
 
 static uint8_t g_mouse_pkt[3];
 static int g_mouse_idx = 0;
+
+volatile int mouse_dirty = 0;
+int mouse_x = 400;
+int mouse_y = 300;
+uint8_t mouse_buttons = 0;
+static int g_click_pending = 0;
+static int g_click_x = 0;
+static int g_click_y = 0;
+
+void mouse_apply_motion(int dx, int dy, uint8_t buttons) {
+    uint8_t previous = mouse_buttons;
+    mouse_x += dx;
+    mouse_y += dy;
+    if (mouse_x < 0) mouse_x = 0;
+    if (mouse_y < 0) mouse_y = 0;
+    if ((uint32_t)mouse_x >= Wwidth()) mouse_x = (int)Wwidth() - 1;
+    if ((uint32_t)mouse_y >= Hheight()) mouse_y = (int)Hheight() - 1;
+    mouse_buttons = buttons;
+    if ((buttons & 1) && !(previous & 1)) {
+        g_click_pending = 1;
+        g_click_x = mouse_x;
+        g_click_y = mouse_y;
+    }
+    mouse_dirty = 1;
+}
+
+int mouse_poll_click(int* out_x, int* out_y) {
+    if (!g_click_pending) return 0;
+    g_click_pending = 0;
+    if (out_x) *out_x = g_click_x;
+    if (out_y) *out_y = g_click_y;
+    return 1;
+}
 
 static const char ps2_lower[PS2_TABLE_SIZE] = {
     0, 0, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0',
@@ -288,7 +318,6 @@ static void ps2_keyboard_byte(uint8_t b) {
     if (c != 0) {
         terminal_key(c);
         stdin_feed(c);
-        usb_kbd_dirty = 1;
     }
 }
 
@@ -316,7 +345,7 @@ void ps2_poll(void) {
         if (st & PS2_ST_AUX) {
             if (g_mouse_ok) ps2_mouse_byte(b);
         } else {
-            if (g_kbd_ok && !usbhid_keyboard_active()) ps2_keyboard_byte(b);
+            if (g_kbd_ok) ps2_keyboard_byte(b);
         }
     }
 }

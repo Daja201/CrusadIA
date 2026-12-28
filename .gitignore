@@ -6,5 +6,4 @@ os.iso
 *.o
 kernel.elf
 iso/
-tccport/gen/
 tools/cosfs

@@ -4,9 +4,9 @@
 #include "font.h"
 #include <stdint.h>
 #include "string.h"
-#include "usbhid.h"
 #include "pmm.h"
 #include "klog.h"
+#include "ps2.h"
 
 int c_x = 0;
 int c_y = 0;

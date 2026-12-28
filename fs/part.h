@@ -3,7 +3,6 @@
 #include <stdint.h>
 
 #define PART_TYPE_EMPTY 0x00
-#define PART_TYPE_FAT32 0x0B
 #define PART_TYPE_COS   0x7F
 #define PART_MAX        4
 

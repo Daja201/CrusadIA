@@ -84,8 +84,7 @@ uint32_t syscall_dispatch(registers_t *regs) {
         case SYS_GETTIME:
             return rtc_to_epoch();
 
-        case SYS_COSFS_OPEN:
-        case SYS_FAT32_OPEN: {
+        case SYS_COSFS_OPEN: {
             const char *path = (const char *)regs->ebx;
             int flags = (int)regs->ecx;
             if (!path) return (uint32_t)-1;
@@ -93,19 +92,16 @@ uint32_t syscall_dispatch(registers_t *regs) {
         }
 
         case SYS_COSFS_CLOSE:
-        case SYS_FAT32_CLOSE:
             return (uint32_t)close((int)regs->ebx);
 
-        case SYS_COSFS_READ:
-        case SYS_FAT32_READ: {
+        case SYS_COSFS_READ: {
             void *buf = (void *)regs->ecx;
             uint32_t count = regs->edx;
             if (!buf) return (uint32_t)-1;
             return (uint32_t)read((int)regs->ebx, buf, count);
         }
 
-        case SYS_COSFS_WRITE:
-        case SYS_FAT32_WRITE: {
+        case SYS_COSFS_WRITE: {
             const void *buf = (const void *)regs->ecx;
             uint32_t count = regs->edx;
             if (!buf) return (uint32_t)-1;
@@ -113,18 +109,15 @@ uint32_t syscall_dispatch(registers_t *regs) {
         }
 
         case SYS_COSFS_LSEEK:
-        case SYS_FAT32_LSEEK:
             return (uint32_t)lseek((int)regs->ebx, (long)regs->ecx, (int)regs->edx);
 
-        case SYS_COSFS_UNLINK:
-        case SYS_FAT32_UNLINK: {
+        case SYS_COSFS_UNLINK: {
             const char *path = (const char *)regs->ebx;
             if (!path) return (uint32_t)-1;
             return (uint32_t)unlink(path);
         }
 
-        case SYS_COSFS_MKDIR:
-        case SYS_FAT32_MKDIR: {
+        case SYS_COSFS_MKDIR: {
             const char *path = (const char *)regs->ebx;
             if (!path) return (uint32_t)-1;
             return vfs_mkdir(path) == 0 ? 0 : (uint32_t)-1;

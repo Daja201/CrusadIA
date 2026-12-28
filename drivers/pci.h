@@ -13,13 +13,6 @@ typedef struct {
     uint64_t bar0; /* full 64-bit decoded BAR; caller must check it fits 32 bits before use */
 } pci_device_t;
 
-#define PCI_CLASS_SERIAL_BUS 0x0C
-#define PCI_SUBCLASS_USB     0x03
-#define PCI_PROGIF_UHCI      0x00
-#define PCI_PROGIF_OHCI      0x10
-#define PCI_PROGIF_EHCI      0x20
-#define PCI_PROGIF_XHCI      0x30
-
 #define PCI_CLASS_MASS_STORAGE 0x01
 #define PCI_SUBCLASS_IDE        0x01
 #define PCI_SUBCLASS_SATA       0x06
