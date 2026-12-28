@@ -15,12 +15,9 @@
 #include "task.h"
 #include "elf.h"
 #include "env.h"
-#include "ring3fs.h"
 #include "unistd.h"
 
 void cmd_cd(int argc, char** argv);
-void cmd_dl(int argc, char** argv);
-void cmd_mf(int argc, char** argv);
 void cmd_wr(int argc, char** argv);
 void cmd_umount(int argc, char** argv);
 void cmd_exec(int argc, char** argv);
@@ -262,7 +259,7 @@ static void drive_label(int drive, char* out) {
     itoa(drive, out + 1, 10);
 }
 
-static int format_drive(const char* input, const char* fsname) {
+static int format_drive(const char* input) {
     int drive = vfs_parse_drive(input);
     if (drive < 0) return VFS_E_NODRIVE;
     char label[8];
@@ -273,16 +270,7 @@ static int format_drive(const char* input, const char* fsname) {
     for (int i = n - 1; i >= 0 && r == 0; i--) {
         r = vfs_umount(paths[i]);
     }
-    if (r == 0) r = vfs_format(label, fsname);
-    if (n == 0 && r == 0) {
-        strcpy(paths[0], "/mnt/");
-        strcat(paths[0], label);
-        n = 1;
-    }
-    for (int i = 0; i < n; i++) {
-        int rr = vfs_mount(label, paths[i]);
-        if (r == 0 && rr != 0) r = rr;
-    }
+    if (r == 0) r = vfs_format(label, "cos");
     return r;
 }
 
@@ -312,7 +300,7 @@ static void read_file(const char* path) {
 
 void cmd_mount(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: mount <drive> [location]  (d0 = whole disk, d0p0 = partition 0)");
+        kklog("Usage: mount <drive> [location]  (d0 = whole disk, d0.0 = partition 0)");
         return;
     }
     int r = vfs_mount(argv[1], argc > 2 ? argv[2] : 0);
@@ -349,7 +337,7 @@ void cmd_usedisk(int argc, char** argv) {
     char paths[1][VFS_PATH_MAX];
     int r = 0;
     if (drive_mounts(drive, paths, 1) == 0) {
-        strcpy(paths[0], "/mnt/");
+        strcpy(paths[0], "/");
         strcat(paths[0], label);
         r = vfs_mount(label, 0);
     }
@@ -390,17 +378,15 @@ void cmd_fs(int argc, char** argv) {
 
 void cmd_format(int argc, char** argv) {
     const char* drive = 0;
-    const char* fsname = 0;
     for (int i = 1; i < argc; i++) {
-        if (is_fs_name(argv[i])) fsname = argv[i];
-        else drive = argv[i];
+        drive = argv[i];
     }
-    if (!drive || !fsname) {
-        kklog("Usage: format <drive> <cos>  (d0 = whole disk, d0.0 = partition 0)");
+    if (!drive) {
+        kklog("Usage: format <drive> (d0 = whole disk, d0.0 = partition 0)");
         return;
     }
     kklog_color("FORMATTING...", 0xFFFF00);
-    int r = format_drive(drive, fsname);
+    int r = format_drive(drive);
     if (r != 0) kklogf("format: %s", vfs_strerror(r));
     else kklogf("%s formatted", drive);
 }
@@ -436,7 +422,7 @@ static void do_ls(const char* path, int longfmt, int onecol, int recursive, int 
             klog_color(entries[i].name, entries[i].is_dir ? 0xFF0000 : 0x00FF00);
             klog("\n");
         } else {
-            klog("  ");
+            klog(" ");
             klog_color(entries[i].name, entries[i].is_dir ? 0xFF0000 : 0x00FF00);
             if (++col % 4 == 0) klog("\n");
         }
@@ -538,13 +524,17 @@ void cmd_mkdir(int argc, char** argv) {
 static int remove_recursive(const char* path) {
     if (!path_is_dir(path)) return r3_unlink(path);
     vfs_dirent_t entries[64];
-    int count = vfs_readdir(path, entries, 64);
-    if (count < 0) return count;
-    for (int i = 0; i < count; i++) {
-        if (strcmp(entries[i].name, ".") == 0 || strcmp(entries[i].name, "..") == 0) continue;
-        char child[VFS_PATH_MAX];
-        path_join(child, sizeof(child), path, entries[i].name);
-        remove_recursive(child);
+    for (;;) {
+        int count = vfs_readdir(path, entries, 64);
+        if (count < 0) return count;
+        if (count == 0) break;
+        for (int i = 0; i < count; i++) {
+            if (strcmp(entries[i].name, ".") == 0 || strcmp(entries[i].name, "..") == 0) continue;
+            char child[VFS_PATH_MAX];
+            path_join(child, sizeof(child), path, entries[i].name);
+            int r = remove_recursive(child);
+            if (r != 0) return r;
+        }
     }
     return vfs_remove(path);
 }
@@ -1099,25 +1089,6 @@ void cmd_wr(int argc, char** argv) {
     else kklog("write successful");
 }
 
-void cmd_dl(int argc, char** argv) {
-    if (argc < 2) {
-        kklog("Usage: dl <file>");
-        return;
-    }
-    if (r3_unlink(argv[1]) != 0) kklog("dl: file not found or path is a directory");
-    else kklog("file deleted");
-}
-
-void cmd_mf(int argc, char** argv) {
-    if (argc < 2) {
-        kklog("Usage: mf <name>");
-        return;
-    }
-    int r = r3_mkdir(argv[1]);
-    if (r != 0) kklog("mkdir: failed");
-    else kklog("directory created");
-}
-
 #define BMP_MAX_ROW_BYTES 8192
 
 static int bmp_parse_header(uint8_t* hdr, uint32_t* data_off, int32_t* width, int32_t* height, uint16_t* bpp, uint32_t* comp) {
@@ -1206,13 +1177,9 @@ void cmd_open(int argc, char** argv) {
     char* filename = argv[1];
     char* dot = strrchr(filename, '.');
     if (dot != NULL) {
-        if (strcmp(dot, ".wav") == 0) {
-            kklogf("WAV playback unavailable: missing audio implementation\n");
-        }
-        else if (strcmp(dot, ".txt") == 0) {
+        if (strcmp(dot, ".txt") == 0) {
             cmd_read(argc, argv);
         }
-
         else if (strcmp(dot, ".bmp") == 0) {
             cmd_showimage(argc, argv);
         }

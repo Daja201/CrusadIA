@@ -208,12 +208,6 @@ void write_inode(int idx, inode_t* inode) {
     block_write(block, buf);
 }
 
-void load_block_bitmap() {
-}
-
-void save_block_bitmap() {
-}
-
 void select_drive(uint16_t base, uint8_t slave) {
     current_ata_base = base;
     current_is_slave = slave;
@@ -300,7 +294,6 @@ void qformat_fs(void) {
         }
         block_write(g_superblock.bitmap_start + sector, bmp_sec);
     }
-    save_block_bitmap();
     create_root();
     init_fs();
     klog_status("FORMATTED", 0x00FF00);
@@ -359,7 +352,6 @@ void init_fs() {
     inode_bitmap_sectors = ((g_superblock.inode_count + 7) / 8 + SECTOR_SIZE - 1) / SECTOR_SIZE;
     inode_table_blocks = (uint32_t)((g_superblock.inode_count * INODE_SIZE + SECTOR_SIZE - 1) / SECTOR_SIZE);
 
-    load_block_bitmap();
     load_inode_bitmap();
 
     inode_t root;

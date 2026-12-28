@@ -35,9 +35,7 @@ typedef struct {
     uint32_t    part_lba;
     uint32_t    seq;
     int         open_count;
-    int         bound_head;
     char        mountpoint[VFS_PATH_MAX];
-    char        rel_base[VFS_PATH_MAX];
     ramfs_fs_t  ram;
 } vfs_mount_t;
 
@@ -62,23 +60,15 @@ typedef struct {
 static int name_ok(int fs, const char* leaf);
 
 static int cos_volumes(int drive, uint32_t* parts);
-static int bind_head(int drive, uint32_t part);
 static int set_head_locked(int drive, int index);
 static int vfs_open_tcc(const char* path, int flags);
-static int head_init(int drive, uint32_t part);
-static int head_test(int drive, uint32_t part);
-static int head_clear(int drive, uint32_t part);
-static int head_save(int drive, uint32_t part);
-static int head_restore(int drive, uint32_t part);
 
 static vfs_mount_t  s_mounts[VFS_MAX_MOUNTS];
 static vfs_file_t   s_files[VFS_MAX_FDS];
-static char         s_cwd[VFS_PATH_MAX] = "/usr";
+static char         s_cwd[VFS_PATH_MAX] = "/";
 static int          s_cos_loaded = -1;
 static uint32_t     s_cos_loaded_part = 0xFFFFFFFFu;
 static uint32_t     s_seq = 0;
-static int          s_head_drive = -1;
-static uint32_t     s_head_part = 0;
 
 static volatile int s_lock = 0;
 static volatile int s_owner = LOCK_NONE;
@@ -288,15 +278,7 @@ static vfs_mount_t* find_mount(const char* abs, char* rel) {
     if (!best) return 0;
     const char* r = abs + best_len;
     if (*r == '\0') r = "/";
-    if (best->rel_base[0]) {
-        if (strcmp(r, "/") == 0) strcpy(rel, best->rel_base);
-        else {
-            strcpy(rel, best->rel_base);
-            strcat(rel, r);
-        }
-    } else {
-        strcpy(rel, r);
-    }
+    strcpy(rel, r);
     return best;
 }
 
@@ -574,11 +556,11 @@ static int drive_refs(int drive, const vfs_mount_t* except) {
     return n;
 }
 
-static vfs_mount_t* find_last_by_drive(int drive) {
+static vfs_mount_t* find_last_by_drive_part(int drive, uint32_t part) {
     vfs_mount_t* best = 0;
     for (int i = 0; i < VFS_MAX_MOUNTS; i++) {
         vfs_mount_t* m = &s_mounts[i];
-        if (!m->used || m->drive != drive) continue;
+        if (!m->used || m->drive != drive || m->part_lba != part) continue;
         if (!best || m->seq > best->seq) best = m;
     }
     return best;
@@ -637,7 +619,7 @@ static int do_mount(int drive, const char* t) {
 
 static int cwd_fix_after_unmount(const char* mp) {
     if (path_within(s_cwd, mp)) {
-        strcpy(s_cwd, "/usr");
+        strcpy(s_cwd, "/");
         prompt_update();
         return 1;
     }
@@ -648,16 +630,24 @@ static int do_umount(const char* what) {
     vfs_mount_t* m = 0;
     char abs[VFS_PATH_MAX];
     if (!what || !*what) return VFS_E_NOTMOUNTED;
-    int d = (what[0] != '/') ? vfs_parse_drive(what) : -1;
-    if (d >= 0) m = find_last_by_drive(d);
-    else {
+    int part_index = -1;
+    int d = (what[0] != '/') ? vfs_parse_drive_part(what, &part_index) : -1;
+    if (d >= 0) {
+        uint32_t part = 0;
+        if (part_index >= 0) {
+            part_entry_t table[PART_MAX];
+            if (part_table_read(d, table) != 0 || part_index >= PART_MAX || !table[part_index].used)
+                return VFS_E_NOTMOUNTED;
+            part = table[part_index].start_lba;
+        }
+        m = find_last_by_drive_part(d, part);
+    } else {
         int r = normalize(what, abs);
         if (r) return r;
         m = find_mount_exact(abs);
     }
     if (!m) return VFS_E_NOTMOUNTED;
     if (strcmp(m->mountpoint, "/") == 0) return VFS_CANT_UMOUNT;
-    if (m->bound_head) return VFS_E_BUSY;
     int idx = (int)(m - s_mounts);
     for (int i = 0; i < VFS_MAX_MOUNTS; i++) {
         if (i == idx || !s_mounts[i].used) continue;
@@ -797,10 +787,8 @@ void vfs_init(void) {
     memset(s_mounts, 0, sizeof(s_mounts));
     memset(s_files, 0, sizeof(s_files));
     s_cos_loaded = -1;
-    s_head_drive = -1;
-    s_head_part = 0;
     s_seq = 0;
-    strcpy(s_cwd, "/usr");
+    strcpy(s_cwd, "/");
 
     vfs_mount_t* ram = &s_mounts[0];
     memset(ram, 0, sizeof(*ram));
@@ -810,18 +798,34 @@ void vfs_init(void) {
     ram->fs = VFS_FS_RAMFS;
     ram->seq = ++s_seq;
     strcpy(ram->mountpoint, "/");
-    ramfs_create_dir(&ram->ram, "/log");
-    ramfs_create_dir(&ram->ram, "/mnt");
-    ramfs_create_dir(&ram->ram, "/cos");
-    ramfs_create_dir(&ram->ram, "/usr");
-    ramfs_create_dir(&ram->ram, "/dta");
 
-    for (int i = 0; i < g_active_drives && s_head_drive < 0; i++) {
+    int head_found = 0;
+    for (int i = 0; i < g_active_drives && !head_found; i++) {
         uint32_t parts[PART_MAX + 1];
         int n = cos_volumes(i, parts);
         for (int j = 0; j < n; j++) {
             if (head_flag_io(i, parts[j], 0, 0) != 1) continue;
-            bind_head(i, parts[j]);
+            char device[16];
+            device[0] = 'd';
+            itoa(i, device + 1, 10);
+            if (parts[j] != 0) {
+                part_entry_t table[PART_MAX];
+                int index = -1;
+                if (part_table_read(i, table) == 0) {
+                    for (int k = 0; k < PART_MAX; k++) {
+                        if (table[k].used && table[k].start_lba == parts[j]) {
+                            index = k;
+                            break;
+                        }
+                    }
+                }
+                if (index < 0) continue;
+                size_t len = strlen(device);
+                device[len++] = '.';
+                itoa(index, device + len, 10);
+            }
+            vfs_mount(device, 0);
+            head_found = 1;
             break;
         }
     }
@@ -899,31 +903,6 @@ int unlink(const char* path) {
     return vfs_remove(path) < 0 ? -1 : 0;
 }
 
-static int bind_head(int drive, uint32_t part) {
-    for (int i = 0; i < VFS_MAX_MOUNTS; i++) {
-        if (s_mounts[i].bound_head) s_mounts[i].used = 0;
-    }
-    s_head_drive = drive;
-    s_head_part = part;
-    const char* names[] = { "/cos", "/usr", "/dta" };
-    for (int i = 0; i < 3; i++) {
-        vfs_mount_t* slot = free_slot();
-        if (!slot) return VFS_E_BUSY;
-        if (mount_backend(slot, drive, VFS_FS_COSFS, part) != 0) return VFS_E_IO;
-        strcpy(slot->mountpoint, names[i]);
-        strcpy(slot->rel_base, names[i]);
-        slot->bound_head = 1;
-        slot->used = 1;
-        slot->seq = ++s_seq;
-        ctx_enter(slot);
-        vnode_t v;
-        if (s_fsops[slot->fs].lookup(slot, names[i], &v) != 0)
-            s_fsops[slot->fs].create(slot, names[i], 1, 0);
-        ctx_leave(slot);
-    }
-    return 0;
-}
-
 static int cos_volumes(int drive, uint32_t* parts) {
     fs_device_t* d = &g_drives[drive];
     uint8_t sec[512];
@@ -955,9 +934,6 @@ static int set_head_locked(int drive, int index) {
             return VFS_E_NOFS;
         part = table[index].start_lba;
     }
-    for (int i = 0; i < VFS_MAX_FDS; i++) {
-        if (s_files[i].used && s_mounts[s_files[i].mount].bound_head) return VFS_E_BUSY;
-    }
     int r = head_flag_io(drive, part, 0, 0);
     if (r < 0) return r;
     for (int i = 0; i < g_active_drives; i++) {
@@ -966,166 +942,7 @@ static int set_head_locked(int drive, int index) {
         for (int j = 0; j < n; j++)
             head_flag_io(i, parts[j], 1, i != drive || parts[j] != part);
     }
-    r = bind_head(drive, part);
-    if (r) return r;
-    for (int i = 0; i < VFS_MAX_MOUNTS; i++) {
-        if (s_mounts[i].used && s_mounts[i].drive == drive)
-            s_mounts[i].seq = ++s_seq;
-    }
     return 0;
-}
-
-int vfs_set_head_init(int drive, int index) {
-    vfs_lock();
-    int r = head_init(drive, 0);
-    if (r == 0) r = set_head_locked(drive, index);
-    vfs_unlock();
-    return r;
-}
-
-static int head_init(int drive, uint32_t part) {
-    if (drive < 0 || drive >= g_active_drives) return VFS_E_NODRIVE;
-    fs_device_t* d = &g_drives[drive];
-    uint8_t sec[512];
-    fs_set_part_base(0);
-    select_drive(d->ata_base, d->is_slave);
-    block_read(0, sec);
-    if (rd32(sec) == COS_MAGIC) {
-        bind_head(drive, part);
-        return 0;
-    }
-    part_entry_t table[PART_MAX];
-    if (part_table_read(drive, table) != 0) return VFS_E_NODRIVE;
-    for (int i = 0; i < PART_MAX; i++) {
-        if (!table[i].used || table[i].type != PART_TYPE_COS) continue;
-        select_drive(d->ata_base, d->is_slave);
-        block_read(table[i].start_lba, sec);
-        if (rd32(sec) == COS_MAGIC) {
-            bind_head(drive, table[i].start_lba);
-            return 0;
-        }
-    }
-    return VFS_E_NOFS;
-}
-
-int vfs_set_head_test(int drive, int index) {
-    vfs_lock();
-    int r = head_test(drive, 0);
-    if (r == 0) r = set_head_locked(drive, index);
-    vfs_unlock();
-    return r;
-}
-
-static int head_test(int drive, uint32_t part) {
-    if (drive < 0 || drive >= g_active_drives) return VFS_E_NODRIVE;
-    fs_device_t* d = &g_drives[drive];
-    uint8_t sec[512];
-    fs_set_part_base(0);
-    select_drive(d->ata_base, d->is_slave);
-    block_read(0, sec);
-    if (rd32(sec) == COS_MAGIC) return 0;
-    part_entry_t table[PART_MAX];
-    if (part_table_read(drive, table) != 0) return VFS_E_NODRIVE;
-    for (int i = 0; i < PART_MAX; i++) {
-        if (!table[i].used || table[i].type != PART_TYPE_COS) continue;
-        select_drive(d->ata_base, d->is_slave);
-        block_read(table[i].start_lba, sec);
-        if (rd32(sec) == COS_MAGIC) return 0;
-    }
-    return VFS_E_NOFS;
-}
-
-static int head_clear(int drive, uint32_t part) {
-    if (drive < 0 || drive >= g_active_drives) return VFS_E_NODRIVE;
-    fs_device_t* d = &g_drives[drive];
-    uint8_t sec[512];
-    fs_set_part_base(0);
-    select_drive(d->ata_base, d->is_slave);
-    block_read(0, sec);
-    if (rd32(sec) == COS_MAGIC) return VFS_E_BUSY;
-    part_entry_t table[PART_MAX];
-    if (part_table_read(drive, table) != 0) return VFS_E_NODRIVE;
-    for (int i = 0; i < PART_MAX; i++) {
-        if (!table[i].used || table[i].type != PART_TYPE_COS) continue;
-        select_drive(d->ata_base, d->is_slave);
-        block_read(table[i].start_lba, sec);
-        if (rd32(sec) == COS_MAGIC) return VFS_E_BUSY;
-    }
-    return 0;
-}
-
-int vfs_set_head_clear(int drive, int index) {
-    vfs_lock();
-    int r = head_clear(drive, 0);
-    if (r == 0) r = set_head_locked(drive, index);
-    vfs_unlock();
-    return r;
-}
-
-static int head_save(int drive, uint32_t part) {
-    if (drive < 0 || drive >= g_active_drives) return VFS_E_NODRIVE;
-    fs_device_t* d = &g_drives[drive];
-    uint8_t sec[512];
-    fs_set_part_base(0);
-    select_drive(d->ata_base, d->is_slave);
-    block_read(0, sec);
-    if (rd32(sec) == COS_MAGIC) {
-        head_flag_io(drive, part, 1, 0);
-        return 0;
-    }
-    part_entry_t table[PART_MAX];
-    if (part_table_read(drive, table) != 0) return VFS_E_NODRIVE;
-    for (int i = 0; i < PART_MAX; i++) {
-        if (!table[i].used || table[i].type != PART_TYPE_COS) continue;
-        select_drive(d->ata_base, d->is_slave);
-        block_read(table[i].start_lba, sec);
-        if (rd32(sec) == COS_MAGIC) {
-            head_flag_io(drive, table[i].start_lba, 1, 0);
-            return 0;
-        }
-    }
-    return 0;
-}
-
-int vfs_set_head_save(int drive, int index) {
-    vfs_lock();
-    int r = head_save(drive, 0);
-    if (r == 0) r = set_head_locked(drive, index);
-    vfs_unlock();
-    return r;
-}
-
-static int head_restore(int drive, uint32_t part) {
-    if (drive < 0 || drive >= g_active_drives) return VFS_E_NODRIVE;
-    fs_device_t* d = &g_drives[drive];
-    uint8_t sec[512];
-    fs_set_part_base(0);
-    select_drive(d->ata_base, d->is_slave);
-    block_read(0, sec);
-    if (rd32(sec) == COS_MAGIC) {
-        head_flag_io(drive, part, 0, 0);
-        return 0;
-    }
-    part_entry_t table[PART_MAX];
-    if (part_table_read(drive, table) != 0) return VFS_E_NODRIVE;
-    for (int i = 0; i < PART_MAX; i++) {
-        if (!table[i].used || table[i].type != PART_TYPE_COS) continue;
-        select_drive(d->ata_base, d->is_slave);
-        block_read(table[i].start_lba, sec);
-        if (rd32(sec) == COS_MAGIC) {
-            head_flag_io(drive, table[i].start_lba, 0, 0);
-            return 0;
-        }
-    }
-    return 0;
-}
-
-int vfs_set_head_restore(int drive, int index) {
-    vfs_lock();
-    int r = head_restore(drive, 0);
-    if (r == 0) r = set_head_locked(drive, index);
-    vfs_unlock();
-    return r;
 }
 
 int vfs_drive_count(void) {
@@ -1153,7 +970,7 @@ int vfs_parse_drive_part(const char* s, int* part_out) {
     }
     if (drive < 0 || drive >= g_active_drives) return -1;
     if (s[i] == '\0') return drive;
-    if (s[i] == 'p') {
+    if (s[i] == '.') {
         i++;
         if (s[i] < '0' || s[i] > '9') return -1;
         int part = 0;
@@ -1225,20 +1042,12 @@ int vfs_mount(const char* drive, const char* target) {
     if (d < 0) return VFS_E_NODRIVE;
     char mp[VFS_MOUNT_PATH_MAX];
     if (!target || !*target) {
-        strcpy(mp, "/mnt/d");
-        if (d >= 10) {
-            mp[6] = (char)('0' + d / 10);
-            mp[7] = (char)('0' + d % 10);
-            mp[8] = '\0';
-        } else {
-            mp[6] = (char)('0' + d);
-            mp[7] = '\0';
-        }
+        strcpy(mp, "/d");
+        itoa(d, mp + 2, 10);
         if (part >= 0) {
             size_t n = strlen(mp);
-            mp[n++] = 'p';
-            mp[n++] = (char)('0' + part);
-            mp[n] = '\0';
+            mp[n++] = '.';
+            itoa(part, mp + n, 10);
         }
     } else {
         if (strlen(target) >= sizeof(mp)) return VFS_E_PATH;
@@ -1551,7 +1360,6 @@ void vfs_sync(void) {
     if (s_cos_loaded >= 0) {
         fs_device_t* d = &g_drives[s_cos_loaded];
         select_drive(d->ata_base, d->is_slave);
-        save_block_bitmap();
         save_inode_bitmap();
     }
     vfs_unlock();

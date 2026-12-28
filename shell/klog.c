@@ -276,7 +276,7 @@ void klogol(const char* msg, uint32_t color) {
 
 void cursor(char func) {
     if (func == 'e' || func == 'l') {
-        vesa_draw_rec(c_x, c_y, 8, 8, 0x000000);
+        vesa_draw_rec(c_x, c_y + 1, 3, 7, 0x000000);
     }
     else {
         vesa_draw_rec(c_x, c_y + 1, 3, 7, 0xFFFF00);

@@ -56,8 +56,6 @@ void block_write(uint32_t lba, const uint8_t* buf);
 void fs_set_part_base(uint32_t lba);
 
 void fs_set_format_limit(uint32_t sectors);
-void load_block_bitmap(void);
-void save_block_bitmap(void);
 void load_inode_bitmap(void);
 void save_inode_bitmap(void);
 int alloc_block(void);
