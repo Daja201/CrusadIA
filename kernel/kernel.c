@@ -31,32 +31,38 @@ void timer_init(uint32_t frequency) {
 
 void kernel_task_main() {
     int last_sec = -1;
-    int last_logged_sec = -1;
+    uint32_t last_rtc_tick = 0;
+    extern volatile uint32_t system_ticks;
     for (;;) {
         int needs_redraw = 0;
         ps2_poll();
+        if (terminal_dirty != 0) {
+            terminal_dirty = 0;
+            needs_redraw = 1;
+        }
         if (mouse_dirty != 0) {
             mouse_dirty = 0;
             needs_redraw = 1;
         }
-        int y, m, d, h, min, sec;
-        rtc_get_datetime(&y, &m, &d, &h, &min, &sec); //just upadtes data from rtc
-        if (sec != last_sec) { //every second -> +1 last_sec
-            last_sec = sec;
-            needs_redraw = 1;
+
+        if ((uint32_t)(system_ticks - last_rtc_tick) >= 10u) {
+            last_rtc_tick = system_ticks;
+            int y, m, d, h, min, sec;
+            rtc_get_datetime(&y, &m, &d, &h, &min, &sec);
+            if (sec != last_sec) {
+                last_sec = sec;
+                needs_redraw = 1;
+            }
         }
-        if (sec != last_logged_sec) {
-            last_logged_sec = sec;
-        }
-        if (needs_redraw) { //redraws if any of the before ifs swithced needs redraw (like new char from queqe)
+
+        if (needs_redraw) {
             cursor('d');
             if (screen_app_mode == 0) {
                 mouse_draw();
-                //clock_draw();
             }
             vesa_swap();
         }
-        asm volatile("pause"); //cpu hint instr for x86 that waits a bit and doesnt use that much power(higher perf)
+        asm volatile("hlt");
     }
 }
 

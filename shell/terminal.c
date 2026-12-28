@@ -25,6 +25,7 @@ static int history_pos = 0;
 static char stdin_ring[STDIN_RING_SIZE];
 static int stdin_head = 0;
 static int stdin_tail = 0;
+volatile int terminal_dirty = 0;
 
 void stdin_feed(char c) {
     if (c < 0x20 && c != '\n' && c != '\t' && c != 0x08) return;
@@ -156,6 +157,8 @@ void terminal_show_prompt(void) {
 }
 
 void terminal_key(char c) {
+
+    terminal_dirty = 1;
 
     if (focus_active()) {
         focus_dispatch(c);

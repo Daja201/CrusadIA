@@ -14,6 +14,7 @@ extern char cmd_buf[CMD_BUF_SIZE];
 extern int cmd_len;
 extern int sac_x;
 extern int sac_y;
+extern volatile int terminal_dirty;
 void terminal_init(void);
 void terminal_key(char c);
 void terminal_show_prompt(void);
