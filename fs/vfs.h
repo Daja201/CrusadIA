@@ -11,6 +11,7 @@
 #define VFS_FS_NONE    0
 #define VFS_FS_COSFS   1
 #define VFS_FS_FAT32   2
+#define VFS_FS_RAMFS   3
 
 #define VFS_OK             0
 #define VFS_E_NODRIVE     -1
@@ -23,7 +24,6 @@
 #define VFS_E_IO          -8
 #define VFS_E_FSNAME      -9
 #define VFS_E_TOOSMALL   -10
-#define VFS_E_NOHDR      -11
 #define VFS_E_NAME       -12
 #define VFS_E_NOENT      -13
 #define VFS_E_EXIST      -14
@@ -34,6 +34,7 @@
 #define VFS_E_MFILE      -19
 #define VFS_E_BADF       -20
 #define VFS_E_NOTSUP     -21
+#define VFS_CANT_UMOUNT  -22
 
 typedef struct {
     char     name[VFS_NAME_MAX];
@@ -49,7 +50,6 @@ typedef struct {
 typedef struct {
     int  drive;
     int  fs;
-    int  is_root;
     uint32_t part_lba;
     char mountpoint[VFS_PATH_MAX];
 } vfs_mount_info_t;
@@ -69,6 +69,7 @@ const char* vfs_fs_name(int fs);
 const char* vfs_strerror(int err);
 const char* vfs_drive_mountpoint(int drive);
 
+int         vfs_set_head(const char* device);
 int         vfs_mount(const char* drive, const char* target);
 int         vfs_umount(const char* what);
 int         vfs_format(const char* drive, const char* fsname);
@@ -78,7 +79,6 @@ int         vfs_mount_get(int index, vfs_mount_info_t* out);
 int         vfs_part_create(const char* drive, int index, uint32_t start_mb, uint32_t size_mb, const char* fsname);
 int         vfs_part_delete(const char* drive, int index);
 int         vfs_format_part(const char* drive, int index, const char* fsname);
-int         vfs_mount_part(const char* drive, int index, const char* target);
 
 const char* vfs_getcwd(void);
 int         vfs_chdir(const char* path);
@@ -99,4 +99,3 @@ long        vfs_write_file(const char* path, const void* data, uint32_t len, con
 int         vfs_find_by_tag(const char* tag, uint32_t* results, int max_results);
 
 #endif
-

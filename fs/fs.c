@@ -245,54 +245,6 @@ static uint32_t ata_get_total_sectors_dev(uint16_t base, uint8_t is_slave) {
     return ((uint32_t)id[61] << 16) | id[60];
 }
 
-void format_fs() {
-    klog_status("FORMATTING STARTED", 0x00FF00);
-    select_drive(g_drives[g_current_drive].ata_base, g_drives[g_current_drive].is_slave);
-    g_current_dir = 0;
-    g_superblock.magic = 0x5A4C534A;
-    g_superblock.block_size = SECTOR_SIZE;
-    g_superblock.total_blocks = g_drives[g_current_drive].total_sectors;
-    if (g_format_limit != 0 && g_format_limit < g_superblock.total_blocks) {
-        g_superblock.total_blocks = g_format_limit;
-    }
-    if (g_superblock.total_blocks > 0xFFFFFFFEULL) {
-        g_superblock.total_blocks = 0xFFFFFFFEULL;
-    }
-    g_superblock.inode_count = g_superblock.total_blocks / 4;
-    if (g_superblock.inode_count > (uint64_t)INODE_BITMAP_SIZE * 8) {
-        g_superblock.inode_count = (uint32_t)(INODE_BITMAP_SIZE * 8);
-    }
-    g_superblock.inode_count = (g_superblock.inode_count + 7) & ~7;
-    if (g_superblock.inode_count == 0) g_superblock.inode_count = 8;
-    g_superblock.bitmap_start = 1;
-    block_bitmap_bytes = (uint32_t)((g_superblock.total_blocks + 7) / 8);
-    block_bitmap_sectors = (block_bitmap_bytes + SECTOR_SIZE - 1) / SECTOR_SIZE;
-    inode_bitmap_sectors = ((g_superblock.inode_count + 7) / 8 + SECTOR_SIZE - 1) / SECTOR_SIZE;
-    g_superblock.inode_start = g_superblock.bitmap_start + block_bitmap_sectors + inode_bitmap_sectors;
-    inode_table_blocks = (uint32_t)((g_superblock.inode_count * INODE_SIZE + SECTOR_SIZE - 1) / SECTOR_SIZE);
-    g_superblock.data_start = g_superblock.inode_start + inode_table_blocks;
-    uint8_t sb_buf[SECTOR_SIZE];
-    memset(sb_buf, 0, SECTOR_SIZE);
-    memcpy(sb_buf, &g_superblock, sizeof(superblock_t));
-    block_write(SUPERBLOCK_LBA, sb_buf);
-    uint8_t zero_sector[SECTOR_SIZE];
-    memset(zero_sector, 0, SECTOR_SIZE);
-    for (uint32_t i = 0; i < block_bitmap_sectors; i++) {
-        block_write(g_superblock.bitmap_start + i, zero_sector);
-    }
-    for (uint32_t i = 0; i < inode_bitmap_sectors; i++) {
-        block_write(g_superblock.bitmap_start + block_bitmap_sectors + i, zero_sector);
-    }
-    for (uint32_t i = 0; i < inode_table_blocks; i++) {
-        block_write(g_superblock.inode_start + i, zero_sector);
-    }
-    memset(inode_bitmap, 0, INODE_BITMAP_SIZE);
-    create_root();
-    create_defdirs();
-    klog_status("FORMATTED", 0x00FF00);
-    init_fs();
-}
-
 void qformat_fs(void) {
     uint8_t zero_sector[SECTOR_SIZE];
     memset(zero_sector, 0, SECTOR_SIZE);
@@ -350,7 +302,6 @@ void qformat_fs(void) {
     }
     save_block_bitmap();
     create_root();
-    create_defdirs();
     init_fs();
     klog_status("FORMATTED", 0x00FF00);
 }
@@ -388,14 +339,6 @@ void drives() {
         g_drives[g_active_drives].total_sectors = sectors;
         g_active_drives++;
     }
-}
-
-void create_defdirs() {
-    fs_create_dir("user", g_current_dir);
-    fs_create_dir("data", g_current_dir);
-    fs_create_dir("mount", g_current_dir);
-    fs_create_dir("lock", g_current_dir);
-    fs_create_dir("cosfiles", g_current_dir);
 }
 
 void init_fs() {
@@ -503,15 +446,6 @@ int dir_add(uint32_t dir_inode_id, inode_t* dir, const char* name, uint32_t inod
     return -1;
 }
 
-int fs_change_drive(int drive_id) {
-    if (drive_id < 0 || drive_id >= g_active_drives) {
-        return -1;
-    }
-    g_current_drive = drive_id;
-    init_fs();
-    return 0;
-}
-
 int dir_remove(inode_t* dir, const char* name) {
     if (dir->type != 2) return -1;
     uint8_t buf[SECTOR_SIZE];
@@ -559,7 +493,9 @@ uint32_t get_physical_block(uint32_t inode_idx, inode_t* node, uint32_t logical_
     uint32_t ptrs[PTRS_PER_BLOCK];
     if (logical_idx < INODE_DIRECT) {
         if (node->direct[logical_idx] == 0 && do_alloc) {
-            node->direct[logical_idx] = alloc_block();
+            uint32_t b = alloc_block();
+            if (b == 0) return 0;
+            node->direct[logical_idx] = b;
             write_inode(inode_idx, node);
         }
         return node->direct[logical_idx];
@@ -568,7 +504,9 @@ uint32_t get_physical_block(uint32_t inode_idx, inode_t* node, uint32_t logical_
 
     if (logical_idx < PTRS_PER_BLOCK) {
         if (node->single_indirect == 0 && do_alloc) {
-            node->single_indirect = alloc_block();
+            uint32_t b = alloc_block();
+            if (b == 0) return 0;
+            node->single_indirect = b;
             zero_block(node->single_indirect);
             write_inode(inode_idx, node);
         }
@@ -576,7 +514,9 @@ uint32_t get_physical_block(uint32_t inode_idx, inode_t* node, uint32_t logical_
 
         block_read(node->single_indirect, (uint8_t*)ptrs);
         if (ptrs[logical_idx] == 0 && do_alloc) {
-            ptrs[logical_idx] = alloc_block();
+            uint32_t b = alloc_block();
+            if (b == 0) return 0;
+            ptrs[logical_idx] = b;
             block_write(node->single_indirect, (uint8_t*)ptrs);
         }
         return ptrs[logical_idx];
@@ -586,7 +526,9 @@ uint32_t get_physical_block(uint32_t inode_idx, inode_t* node, uint32_t logical_
     uint32_t double_limit = PTRS_PER_BLOCK * PTRS_PER_BLOCK;
     if (logical_idx < double_limit) {
         if (node->double_indirect == 0 && do_alloc) {
-            node->double_indirect = alloc_block();
+            uint32_t b = alloc_block();
+            if (b == 0) return 0;
+            node->double_indirect = b;
             zero_block(node->double_indirect);
             write_inode(inode_idx, node);
         }
@@ -595,7 +537,9 @@ uint32_t get_physical_block(uint32_t inode_idx, inode_t* node, uint32_t logical_
         uint32_t l2_idx = logical_idx % PTRS_PER_BLOCK;
         block_read(node->double_indirect, (uint8_t*)ptrs);
         if (ptrs[l1_idx] == 0 && do_alloc) {
-            ptrs[l1_idx] = alloc_block();
+            uint32_t b = alloc_block();
+            if (b == 0) return 0;
+            ptrs[l1_idx] = b;
             zero_block(ptrs[l1_idx]);
             block_write(node->double_indirect, (uint8_t*)ptrs);
         }
@@ -603,7 +547,9 @@ uint32_t get_physical_block(uint32_t inode_idx, inode_t* node, uint32_t logical_
         uint32_t data_ptrs[PTRS_PER_BLOCK];
         block_read(ptrs[l1_idx], (uint8_t*)data_ptrs);
         if (data_ptrs[l2_idx] == 0 && do_alloc) {
-            data_ptrs[l2_idx] = alloc_block();
+            uint32_t b = alloc_block();
+            if (b == 0) return 0;
+            data_ptrs[l2_idx] = b;
             block_write(ptrs[l1_idx], (uint8_t*)data_ptrs);
         }
         return data_ptrs[l2_idx];
@@ -612,7 +558,9 @@ uint32_t get_physical_block(uint32_t inode_idx, inode_t* node, uint32_t logical_
     uint32_t triple_limit = PTRS_PER_BLOCK * PTRS_PER_BLOCK * PTRS_PER_BLOCK;
     if (logical_idx < triple_limit) {
         if (node->triple_indirect == 0 && do_alloc) {
-            node->triple_indirect = alloc_block();
+            uint32_t b = alloc_block();
+            if (b == 0) return 0;
+            node->triple_indirect = b;
             zero_block(node->triple_indirect);
             write_inode(inode_idx, node);
         }
@@ -624,7 +572,9 @@ uint32_t get_physical_block(uint32_t inode_idx, inode_t* node, uint32_t logical_
         uint32_t l1_ptrs[PTRS_PER_BLOCK];
         block_read(node->triple_indirect, (uint8_t*)l1_ptrs);
         if (l1_ptrs[l1_idx] == 0 && do_alloc) {
-            l1_ptrs[l1_idx] = alloc_block();
+            uint32_t b = alloc_block();
+            if (b == 0) return 0;
+            l1_ptrs[l1_idx] = b;
             zero_block(l1_ptrs[l1_idx]);
             block_write(node->triple_indirect, (uint8_t*)l1_ptrs);
         }
@@ -633,7 +583,9 @@ uint32_t get_physical_block(uint32_t inode_idx, inode_t* node, uint32_t logical_
         uint32_t l2_ptrs[PTRS_PER_BLOCK];
         block_read(l1_ptrs[l1_idx], (uint8_t*)l2_ptrs);
         if (l2_ptrs[l2_idx] == 0 && do_alloc) {
-            l2_ptrs[l2_idx] = alloc_block();
+            uint32_t b = alloc_block();
+            if (b == 0) return 0;
+            l2_ptrs[l2_idx] = b;
             zero_block(l2_ptrs[l2_idx]);
             block_write(l1_ptrs[l1_idx], (uint8_t*)l2_ptrs);
         }
@@ -642,7 +594,9 @@ uint32_t get_physical_block(uint32_t inode_idx, inode_t* node, uint32_t logical_
         uint32_t l3_ptrs[PTRS_PER_BLOCK];
         block_read(l2_ptrs[l2_idx], (uint8_t*)l3_ptrs);
         if (l3_ptrs[l3_idx] == 0 && do_alloc) {
-            l3_ptrs[l3_idx] = alloc_block();
+            uint32_t b = alloc_block();
+            if (b == 0) return 0;
+            l3_ptrs[l3_idx] = b;
             block_write(l2_ptrs[l2_idx], (uint8_t*)l3_ptrs);
         }
 
@@ -736,17 +690,6 @@ int fs_delete_in(uint32_t parent_inode_idx, const char* name) {
     return 0;
 }
 
-int fs_delete_file(const char* name) {
-    inode_t root;
-    read_inode(ROOT_INODE, &root);
-    int inode_num = dir_lookup(&root, name);
-    if (inode_num <= 0) return -1;
-    inode_t node;
-    read_inode(inode_num, &node);
-    if (node.type == 2) return -1;
-    return fs_delete_in(ROOT_INODE, name);
-}
-
 uint32_t fs_read(uint32_t inode_idx, inode_t* node, uint32_t offset, uint32_t size, uint8_t* buffer) {
     uint32_t bytes_read = 0;
     uint8_t sector_buf[512];
@@ -801,7 +744,11 @@ uint32_t fs_create_file(const char* name, const char* main_tag) {
     write_inode(idx, &node);
     inode_t root;
     read_inode(g_current_dir, &root);
-    dir_add(g_current_dir, &root, name, (uint32_t)idx);
+    if (dir_add(g_current_dir, &root, name, (uint32_t)idx) != 0) {
+        free_block((uint32_t)b);
+        free_inode(idx);
+        return (uint32_t)-1;
+    }
     return (uint32_t)idx;
 }
 
@@ -827,28 +774,10 @@ int fs_create_dir(const char* name, uint32_t parent_inode_idx) {
     block_write((uint32_t)b, zero_buf);
     inode_t parent;
     read_inode(parent_inode_idx, &parent);
-    dir_add(parent_inode_idx, &parent, name, (uint32_t)idx);
-    return idx;
-}
-
-int fs_resolve_path(const char* path, uint32_t current_dir_inode) {
-    inode_t dir;
-    read_inode(current_dir_inode, &dir);
-    return dir_lookup(&dir, path);
-}
-
-int fs_cd(const char* name) {
-    if (strcmp(name, "..") == 0) {
-        g_current_dir = 0;
-        return 0;
+    if (dir_add(parent_inode_idx, &parent, name, (uint32_t)idx) != 0) {
+        free_block((uint32_t)b);
+        free_inode(idx);
+        return -1;
     }
-    inode_t current;
-    read_inode(g_current_dir, &current);
-    int target_idx = dir_lookup(&current, name);
-    if (target_idx == -1) return -1;
-    inode_t target;
-    read_inode(target_idx, &target);
-    if (target.type != 2) return -2;
-    g_current_dir = (uint32_t)target_idx;
-    return 0;
+    return idx;
 }

@@ -72,15 +72,11 @@ int dir_remove(inode_t* dir, const char* name);
 int dir_lookup(inode_t* dir, const char* name);
 uint32_t fs_create_file(const char* name, const char* main_tag);
 int fs_create_dir(const char* name, uint32_t parent_inode_idx);
-int fs_cd(const char* name);
 int fs_write(uint32_t inode_idx, uint32_t offset, const uint8_t* data, size_t len);
 uint32_t fs_read(uint32_t inode_idx, inode_t* node, uint32_t offset, uint32_t size, uint8_t* buffer);
-int fs_delete_file(const char* path);
 int fs_dir_is_empty(uint32_t inode_idx);
 int fs_delete_in(uint32_t parent_inode_idx, const char* name);
-void format_fs(void);
 void qformat_fs(void);
-void create_defdirs(void);
 int fs_find_by_tag(const char* tag, uint32_t* results, int max_results);
 void drives(void);
 

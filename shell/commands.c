@@ -27,7 +27,6 @@ void cmd_dl(int argc, char** argv);
 void cmd_mf(int argc, char** argv);
 void cmd_wr(int argc, char** argv);
 void cmd_umount(int argc, char** argv);
-void cmd_setroot(int argc, char** argv);
 void cmd_exec(int argc, char** argv);
 void cmd_export(int argc, char** argv);
 void cmd_unset(int argc, char** argv);
@@ -149,7 +148,7 @@ void cmd_ld(int argc, char** argv) {
         for (int j = 0; j < mounts; j++) {
             vfs_mount_info_t info;
             if (vfs_mount_get(j, &info) != 0 || info.drive != i || info.part_lba != 0) continue;
-            klogf("    mounted at %s%s\n", info.mountpoint, info.is_root ? " (root)" : "");
+            klogf("    mounted at %s\n", info.mountpoint);
         }
         if (has_table && part_count > 0) {
             for (int p = 0; p < PART_MAX; p++) {
@@ -161,7 +160,7 @@ void cmd_ld(int argc, char** argv) {
                     vfs_mount_info_t info;
                     if (vfs_mount_get(j, &info) != 0 || info.drive != i) continue;
                     if (info.part_lba != table[p].start_lba) continue;
-                    klogf("      mounted at %s%s\n", info.mountpoint, info.is_root ? " (root)" : "");
+                    klogf("      mounted at %s\n", info.mountpoint);
                 }
             }
         }
@@ -264,15 +263,6 @@ static int drive_mounts(int drive, char paths[][VFS_PATH_MAX], int max) {
     return found;
 }
 
-static int root_mounted(void) {
-    int count = vfs_mount_count();
-    for (int i = 0; i < count; i++) {
-        vfs_mount_info_t info;
-        if (vfs_mount_get(i, &info) == 0 && info.is_root) return 1;
-    }
-    return 0;
-}
-
 static void drive_label(int drive, char* out) {
     out[0] = 'd';
     itoa(drive, out + 1, 10);
@@ -287,26 +277,15 @@ static int format_drive(const char* input, const char* fsname) {
     int n = drive_mounts(drive, paths, FMT_MAX_MOUNTS);
     int r = 0;
     for (int i = n - 1; i >= 0 && r == 0; i--) {
-        if (strcmp(paths[i], "/") == 0) continue;
         r = vfs_umount(paths[i]);
-    }
-    for (int i = 0; i < n && r == 0; i++) {
-        if (strcmp(paths[i], "/") != 0) continue;
-        r = vfs_umount("/");
     }
     if (r == 0) r = vfs_format(label, fsname);
     if (n == 0 && r == 0) {
-        strcpy(paths[0], root_mounted() ? "/mount/" : "/");
-        if (paths[0][1] != '\0') strcat(paths[0], label);
+        strcpy(paths[0], "/mnt/");
+        strcat(paths[0], label);
         n = 1;
     }
     for (int i = 0; i < n; i++) {
-        if (strcmp(paths[i], "/") != 0) continue;
-        int rr = vfs_mount(label, "/");
-        if (r == 0 && rr != 0) r = rr;
-    }
-    for (int i = 0; i < n; i++) {
-        if (strcmp(paths[i], "/") == 0) continue;
         int rr = vfs_mount(label, paths[i]);
         if (r == 0 && rr != 0) r = rr;
     }
@@ -336,30 +315,19 @@ static void read_file(const char* path) {
     vesa_print_string("\n");
 }
 
-void cmd_setroot(int argc, char **argv) {
-    if (argc < 2) {
-        kklog("Usage: setroot <drive>");
-        return;
-    }
-    int r = vfs_mount(argv[1], "/");
-    if (r != 0) {
-        kklogf("setroot: %s", vfs_strerror(r));
-    } else {
-        kklogf("Root set to %s", argv[1]);
-    }
-}
 
 void cmd_mount(int argc, char** argv) {
-    if (argc < 3) {
-        kklog("Usage: mount <drive> <location>  (d0 = whole disk, d0.0 = partition 0)");
+    if (argc < 2) {
+        kklog("Usage: mount <drive> [location]  (d0 = whole disk, d0p0 = partition 0)");
         return;
     }
-    int r = vfs_mount(argv[1], argv[2]);
+    int r = vfs_mount(argv[1], argc > 2 ? argv[2] : 0);
     if (r != 0) {
         kklogf("mount: %s", vfs_strerror(r));
         return;
     }
-    kklogf("Mounted %s at %s", argv[1], argv[2]);
+    if (argc > 2) kklogf("Mounted %s at %s", argv[1], argv[2]);
+    else kklogf("Mounted %s", argv[1]);
 }
 
 void cmd_umount(int argc, char** argv) {
@@ -387,9 +355,9 @@ void cmd_usedisk(int argc, char** argv) {
     char paths[1][VFS_PATH_MAX];
     int r = 0;
     if (drive_mounts(drive, paths, 1) == 0) {
-        strcpy(paths[0], "/mount/");
+        strcpy(paths[0], "/mnt/");
         strcat(paths[0], label);
-        r = vfs_mount(label, paths[0]);
+        r = vfs_mount(label, 0);
     }
     if (r == 0) r = vfs_chdir(paths[0]);
     if (r != 0) kklogf("use: %s", vfs_strerror(r));
@@ -421,7 +389,7 @@ void cmd_fs(int argc, char** argv) {
     for (int i = 0; i < count; i++) {
         vfs_mount_info_t info;
         if (vfs_mount_get(i, &info) == 0)
-            klogf("%s at %s on d%d%s\n", vfs_fs_name(info.fs), info.mountpoint, info.drive, info.is_root ? " [root]" : "");
+            klogf("%s at %s on d%d\n", vfs_fs_name(info.fs), info.mountpoint, info.drive);
     }
     if (!count) kklog("No filesystems are mounted.");
 }
@@ -881,6 +849,12 @@ void cmd_printf(int argc, char** argv) {
 }
 
 void cmd_head(int argc, char** argv) {
+    if (argc == 2 && argv[1][0] == 'd' && vfs_parse_drive(argv[1]) >= 0) {
+        int r = vfs_set_head(argv[1]);
+        if (r != 0) kklogf("head: %s", vfs_strerror(r));
+        else kklogf("Head drive set to %s", argv[1]);
+        return;
+    }
     int n = 10;
     const char* path = 0;
     for (int i = 1; i < argc; i++) {
@@ -1399,7 +1373,6 @@ command_t commands[] = {
     {"fs", cmd_fs},
     {"mount", cmd_mount},
     {"umount", cmd_umount},
-    {"setroot", cmd_setroot},
     {"use", cmd_usedisk},
     {"mem", cmd_mem},
     {"shutdown", cmd_shutdown},

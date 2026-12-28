@@ -28,25 +28,6 @@
 #include "syscall.h"
 #include "ring3fs.h"
 #include "usbhid.h"
-#include "serial.h"
-
-/* Raw, unbuffered debug channel straight to COM1 (write_serial polls the
- * UART directly, byte by byte -- no heap, no stdio, no framebuffer, no
- * dependency on any interrupt to "flush" it later). Watch it with QEMU's
- * -serial stdio (or whatever your run target already wires COM1 to). If a
- * dbg_serial() line that is the literal first statement of a function does
- * not show up here, either that function was never reached/compiled in
- * (stale tcc_kernel.o -- do a clean rebuild: `rm tccport/tcc_kernel.o`
- * before `make`), or the CPU is wedged (interrupts off, tight loop, triple
- * fault) before even that single outb() can run. */
-static void dbg_serial(const char *s) {
-    while (*s) { write_serial(*s); s++; }
-}
-static void dbg_serial_hex(uint32_t v) {
-    const char *hex = "0123456789ABCDEF";
-    write_serial('0'); write_serial('x');
-    for (int i = 28; i >= 0; i -= 4) write_serial(hex[(v >> i) & 0xF]);
-}
 
 extern volatile uint32_t system_ticks;   /* idt.c, 1000 Hz PIT tick */
 extern void usb_poll_all(void);
@@ -323,26 +304,19 @@ fail:
 #define STACK_MIN  (128 * 1024)
 
 static int on_big_stack(int (*fn)(void *), void *arg) {
-    dbg_serial("[dbg/serial] on_big_stack: entered\n");
     size_t sz = STACK_WANT;
     uint8_t *mem = 0;
     while (sz >= STACK_MIN && !(mem = (uint8_t *)malloc(sz))) sz /= 2;
     if (!mem) { kklog("cc: not enough memory for the compiler stack"); return -1; }
-    dbg_serial("[dbg/serial] on_big_stack: got stack mem at "); dbg_serial_hex((uint32_t)(uintptr_t)mem);
-    dbg_serial(" size "); dbg_serial_hex((uint32_t)sz); dbg_serial("\n");
     memset(mem, 0xA5, 64);                            /* overflow canary */
 
-    dbg_serial("[dbg/serial] on_big_stack: tcc_os_fpu_init()\n");
     tcc_os_fpu_init();
     uintptr_t top = ((uintptr_t)mem + sz) & ~(uintptr_t)15;
-    dbg_serial("[dbg/serial] on_big_stack: switching stack to "); dbg_serial_hex((uint32_t)top); dbg_serial("\n");
     int rc = tcc_os_call_on_stack((void *)top, fn, arg);
-    dbg_serial("[dbg/serial] on_big_stack: back on original stack, rc="); dbg_serial_hex((uint32_t)rc); dbg_serial("\n");
 
     for (int i = 0; i < 64; i++)
         if (mem[i] != 0xA5) { kklog("cc: WARNING: compiler stack overflowed (program too big/deep?)"); break; }
     free(mem);
-    dbg_serial("[dbg/serial] on_big_stack: done\n");
     return rc;
 }
 
@@ -383,38 +357,28 @@ static int do_run_ring3(void *arg) {
     run_req_t *r = (run_req_t *)arg;
     int (*entry)(int, char **);
 
-    dbg_serial("[dbg/serial] do_run_ring3: entered (on switched stack)\n");
-
-    dbg_serial("[dbg/serial] do_run_ring3: calling tcc_new()\n");
     TCCState *s = tcc_new();
-    if (!s) { dbg_serial("[dbg/serial] do_run_ring3: tcc_new() returned NULL\n"); kklog("cc: tcc_new() failed (out of memory?)"); return -1; }
-    dbg_serial("[dbg/serial] do_run_ring3: tcc_new() -> "); dbg_serial_hex((uint32_t)(uintptr_t)s); dbg_serial("\n");
+    if (!s) {
+        kklog("cc: tcc_new() failed (out of memory?)");
+        return -1;
+    }
 
-    dbg_serial("[dbg/serial] do_run_ring3: calling tcc_set_error_func()\n");
     tcc_set_error_func(s, 0, tcc_error_cb);
-    dbg_serial("[dbg/serial] do_run_ring3: tcc_set_error_func ok, calling tcc_set_options(-nostdlib)\n");
     tcc_set_options(s, "-nostdlib");
-    dbg_serial("[dbg/serial] do_run_ring3: tcc_set_options ok\n");
-    dbg_serial("[dbg/serial] do_run_ring3: tcc_set_output_type(MEMORY)\n");
-    if (tcc_set_output_type(s, TCC_OUTPUT_MEMORY) < 0) { dbg_serial("[dbg/serial] do_run_ring3: set_output_type FAILED\n"); goto fail; }
-    dbg_serial("[dbg/serial] do_run_ring3: set_output_type ok\n");
+    if (tcc_set_output_type(s, TCC_OUTPUT_MEMORY) < 0) goto fail;
 
-    dbg_serial("[dbg/serial] do_run_ring3: adding symbols, count="); dbg_serial_hex((uint32_t)GUEST_SYM_COUNT_RING3); dbg_serial("\n");
     for (unsigned i = 0; i < GUEST_SYM_COUNT_RING3; i++)
         tcc_add_symbol(s, guest_syms_ring3[i].name, guest_syms_ring3[i].addr);
-    dbg_serial("[dbg/serial] do_run_ring3: symbols added\n");
 
-    dbg_serial("[dbg/serial] do_run_ring3: compiling source, len="); dbg_serial_hex((uint32_t)(r->source ? strlen(r->source) : 0)); dbg_serial("\n");
-    if ((r->source ? tcc_compile_string(s, r->source) : tcc_add_file(s, r->name)) < 0) {
-        dbg_serial("[dbg/serial] do_run_ring3: compile FAILED\n"); goto fail;
-    }
-    dbg_serial("[dbg/serial] do_run_ring3: compile ok, relocating\n");
-    if (tcc_relocate(s) < 0) { dbg_serial("[dbg/serial] do_run_ring3: relocate FAILED\n"); goto fail; }
-    dbg_serial("[dbg/serial] do_run_ring3: relocate ok\n");
+    if ((r->source ? tcc_compile_string(s, r->source) : tcc_add_file(s, r->name)) < 0)
+        goto fail;
+    if (tcc_relocate(s) < 0) goto fail;
 
     entry = (int (*)(int, char **))tcc_get_symbol(s, "main");
-    if (!entry) { kklog("cc: no main() function"); goto fail; }
-    dbg_serial("[dbg/serial] do_run_ring3: main() resolved at "); dbg_serial_hex((uint32_t)(uintptr_t)entry); dbg_serial("\n");
+    if (!entry) {
+        kklog("cc: no main() function");
+        goto fail;
+    }
 
     r->compiled   = 1;
     g_user_entry  = entry;
@@ -423,43 +387,18 @@ static int do_run_ring3(void *arg) {
     g_user_done   = 0;
     g_user_result = 0;
 
-    dbg_serial("[dbg/serial] do_run_ring3: calling create_user_task()\n");
     int slot = create_user_task(user_entry_trampoline, 1);
     if (slot < 0) {
-        dbg_serial("[dbg/serial] do_run_ring3: create_user_task FAILED\n");
         kklog("cc: could not create ring3 task (out of task slots or memory)");
         goto fail;
     }
-    dbg_serial("[dbg/serial] do_run_ring3: got task slot "); dbg_serial_hex((uint32_t)slot);
-    dbg_serial(" state="); dbg_serial_hex((uint32_t)tasks[slot].state); dbg_serial(", entering wait loop\n");
 
     tcc_guest_blocking = 1;
-    uint32_t spins = 0;
-    uint32_t last_state = (uint32_t)-1;
     while (!g_user_done && tasks[slot].state != TASK_DEAD) {
         usb_poll_all();
         __asm__ volatile ("sti; hlt");
-        spins++;
-        if (tasks[slot].state != last_state) {
-            dbg_serial("[dbg/serial] do_run_ring3: wait loop spin="); dbg_serial_hex(spins);
-            dbg_serial(" task state changed -> "); dbg_serial_hex((uint32_t)tasks[slot].state); dbg_serial("\n");
-            last_state = tasks[slot].state;
-        }
-        if ((spins & 0x3FF) == 0) {
-            /* fires roughly once a second or so at the 1 kHz PIT tick if we
-             * are genuinely spinning here and never getting switched to the
-             * new task (or it never finishes) -- vs. a true freeze (no
-             * interrupts firing at all), which would never print this. */
-            dbg_serial("[dbg/serial] do_run_ring3: still waiting, spin="); dbg_serial_hex(spins);
-            dbg_serial(" done="); dbg_serial_hex((uint32_t)g_user_done);
-            dbg_serial(" state="); dbg_serial_hex((uint32_t)tasks[slot].state);
-            dbg_serial(" ticks="); dbg_serial_hex(system_ticks); dbg_serial("\n");
-        }
     }
     tcc_guest_blocking = 0;
-    dbg_serial("[dbg/serial] do_run_ring3: wait loop exited after "); dbg_serial_hex(spins);
-    dbg_serial(" spins, done="); dbg_serial_hex((uint32_t)g_user_done);
-    dbg_serial(" state="); dbg_serial_hex((uint32_t)tasks[slot].state); dbg_serial("\n");
 
     if (!g_user_done) {
         kklog("cc: ring3 program crashed");
@@ -469,10 +408,8 @@ static int do_run_ring3(void *arg) {
     }
 
     tcc_delete(s);
-    dbg_serial("[dbg/serial] do_run_ring3: returning 0\n");
     return 0;
 fail:
-    dbg_serial("[dbg/serial] do_run_ring3: returning -1 (fail)\n");
     tcc_delete(s);
     return -1;
 }
@@ -485,11 +422,8 @@ int tcc_os_run_file_ring3(const char *path, int argc, char **argv, int *exit_cod
 }
 
 int tcc_os_run_source_ring3(const char *name, const char *source, int argc, char **argv, int *exit_code) {
-    dbg_serial("[dbg/serial] tcc_os_run_source_ring3: called\n");
     run_req_t r = { name, source, argc, argv, 0, 0 };
-    dbg_serial("[dbg/serial] tcc_os_run_source_ring3: calling on_big_stack\n");
     int rc = on_big_stack(do_run_ring3, &r);
-    dbg_serial("[dbg/serial] tcc_os_run_source_ring3: on_big_stack returned\n");
     if (exit_code) *exit_code = r.exit_code;
     return (rc == 0 && r.compiled) ? 0 : -1;
 }
