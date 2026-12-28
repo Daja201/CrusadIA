@@ -847,7 +847,7 @@ static long stdio_write(const void* buf, uint32_t count) {
     const char* p = (const char*)buf;
     for (uint32_t i = 0; i < count; i++) {
         char c[2] = { p[i], 0 };
-        klog(c);
+        klog("%s", c);
     }
     return (long)count;
 }

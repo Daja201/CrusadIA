@@ -20,21 +20,21 @@ static int cpu_has_pat(void) {
 
 static void pat_setup_wc(void) {
     if (!cpu_has_pat()) {
-        klog_color("paging: CPU has no PAT support, framebuffer will use default caching\n", 0xFFFF00);
+        klog("paging: CPU has no PAT support, framebuffer will use default caching\n", 0xFFFF00);
         pat_wc_ready = 0;
         return;
     }
 
     uint32_t lo, hi;
     asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(PAT_MSR));
-    klogf_color("paging: IA32_PAT before=0x%x%x\n", 0x00FFFF, hi, lo);
+    klog("paging: IA32_PAT before=0x%x%x\n", hi, lo, 0x00FFFF);
 
     lo = (lo & 0xFFFF00FFu) | (0x01u << 8);
     asm volatile("wrmsr" :: "c"(PAT_MSR), "a"(lo), "d"(hi));
 
     uint32_t lo2, hi2;
     asm volatile("rdmsr" : "=a"(lo2), "=d"(hi2) : "c"(PAT_MSR));
-    klogf_color("paging: IA32_PAT after=0x%x%x (PA1=WC)\n", 0x00FF00, hi2, lo2);
+    klog("paging: IA32_PAT after=0x%x%x (PA1=WC)\n", hi2, lo2, 0x00FF00);
 
     pat_wc_ready = 1;
 }
@@ -55,7 +55,7 @@ static uint64_t benchmark_fill(uint32_t phys_addr, uint32_t size) {
 
 static uint32_t pick_fb_flags(uint32_t fb_phys_addr, uint32_t fb_size) {
     if (!pat_wc_ready) {
-        klog_color("paging: no PAT, framebuffer uses fallback caching\n", 0xFFFF00);
+        klog("paging: no PAT, framebuffer uses fallback caching\n", 0xFFFF00);
         return FB_FLAGS_FALLBACK;
     }
 
@@ -83,14 +83,13 @@ static uint32_t pick_fb_flags(uint32_t fb_phys_addr, uint32_t fb_size) {
         if (ticks > 0 && (wb_best == 0 || ticks < wb_best)) wb_best = ticks;
     }
 
-    klogf_color("paging: fb caching benchmark best wc_ticks=%d fallback_ticks=%d\n", 0x00FFFF,
-        (uint32_t)wc_best, (uint32_t)wb_best);
+    klog("paging: fb caching benchmark best wc_ticks=%d fallback_ticks=%d\n", (uint32_t)wc_best, (uint32_t)wb_best, 0x00FFFF);
 
     if (wc_best > 0 && wb_best > 0 && wc_best < (wb_best / 2)) {
-        klog_color("paging: write-combining framebuffer chosen\n", 0x00FF00);
+        klog("paging: write-combining framebuffer chosen\n", 0x00FF00);
         return FB_FLAGS_WC;
     }
-    klog_color("paging: fallback caching chosen for framebuffer\n", 0x00FF00);
+    klog("paging: fallback caching chosen for framebuffer\n", 0x00FF00);
     return FB_FLAGS_FALLBACK;
 }
 
@@ -113,7 +112,7 @@ void map_page_dir(uint32_t* dir, uint32_t phys, uint32_t virt, uint32_t flags) {
     if ((dir[pd_index] & 0x01) == 0) {
         void* new_table = pmm_alloc_block();
         if (!new_table) {
-            klog_status("PAGING: OUT OF MEMORY FOR PAGE TABLE", 0xFF0000);
+            klog("sysmsg: PAGING: OUT OF MEMORY FOR PAGE TABLE\n", 0xFF0000);
             return;
         }
         memset(new_table, 0, 4096);
@@ -137,7 +136,7 @@ void unmap_page_dir(uint32_t* dir, uint32_t virt) {
     uint32_t* old_table = (uint32_t*)(dir[pd_index] & ~0xFFF);
     void* new_table = pmm_alloc_block();
     if (!new_table) {
-        klog_status("PAGING: OUT OF MEMORY FOR PAGE TABLE", 0xFF0000);
+        klog("sysmsg: PAGING: OUT OF MEMORY FOR PAGE TABLE\n", 0xFF0000);
         return;
     }
     protect_table_frame((uint32_t)new_table);
@@ -152,7 +151,7 @@ void unmap_page_dir(uint32_t* dir, uint32_t virt) {
 uint32_t* clone_kernel_page_directory(void) {
     void* new_dir = pmm_alloc_block();
     if (!new_dir) {
-        klog_status("PAGING: OUT OF MEMORY FOR PAGE DIRECTORY", 0xFF0000);
+        klog("sysmsg: PAGING: OUT OF MEMORY FOR PAGE DIRECTORY\n", 0xFF0000);
         return 0;
     }
     protect_table_frame((uint32_t)new_dir);
@@ -177,14 +176,12 @@ void init_paging(uint32_t fb_phys_addr, uint32_t fb_width, uint32_t fb_height, u
     pat_setup_wc();
     uint32_t fb_size = fb_width * fb_height * (fb_bpp / 8);
     uint32_t fb_flags = pick_fb_flags(fb_phys_addr, fb_size);
-    klogf_color("paging: mapping framebuffer phys=0x%x size=0x%x flags=0x%x\n", 0x00FFFF,
-        fb_phys_addr, fb_size, fb_flags);
+    klog("paging: mapping framebuffer phys=0x%x size=0x%x flags=0x%x\n", fb_phys_addr, fb_size, fb_flags, 0x00FFFF);
     for (uint32_t i = 0; i < fb_size; i += 4096) {
         map_page(fb_phys_addr + i, fb_phys_addr + i, fb_flags);
     }
 
-    klogf_color("paging: mapping backbuffer phys=0x%x size=0x%x flags=0x%x\n", 0x00FFFF,
-        0x800000u, fb_size, fb_flags | 0x04);
+    klog("paging: mapping backbuffer phys=0x%x size=0x%x flags=0x%x\n", 0x800000u, fb_size, fb_flags | 0x04, 0x00FFFF);
     for (uint32_t i = 0; i < fb_size; i += 4096) {
         map_page(0x800000 + i, 0x800000 + i, fb_flags | 0x04);
     }

@@ -242,7 +242,7 @@ static uint32_t ata_get_total_sectors_dev(uint16_t base, uint8_t is_slave) {
 void qformat_fs(void) {
     uint8_t zero_sector[SECTOR_SIZE];
     memset(zero_sector, 0, SECTOR_SIZE);
-    klog_status("QUICK FORMATTING STARTED", 0x00FF00);
+    klog("sysmsg: QUICK FORMATTING STARTED\n", 0x00FF00);
     select_drive(g_drives[g_current_drive].ata_base, g_drives[g_current_drive].is_slave);
     g_current_dir = 0;
     g_superblock.magic = 0x5A4C534A;
@@ -296,7 +296,7 @@ void qformat_fs(void) {
     }
     create_root();
     init_fs();
-    klog_status("FORMATTED", 0x00FF00);
+    klog("sysmsg: FORMATTED\n", 0x00FF00);
 }
 
 void drives() {
@@ -309,7 +309,7 @@ void drives() {
             uint32_t sectors = ata_get_total_sectors_dev(base, s);
             if (sectors > 0 && sectors < 0xFFFFFFF) {
                 if (g_active_drives == 0) {
-                    kklogf_color("Disk 0x%x [ata], Slave %d", 0x009000, (uint32_t)base, (uint32_t)s);
+                    klog("Disk 0x%x [ata], Slave %d\n", (uint32_t)base, (uint32_t)s, 0x009000);
                 }
                 g_drives[g_active_drives].ata_base = base;
                 g_drives[g_active_drives].is_slave = s;
@@ -325,7 +325,7 @@ void drives() {
         uint64_t sectors64 = dev->sector_count;
         uint32_t sectors = sectors64 > 0xFFFFFFFEULL ? 0xFFFFFFFE : (uint32_t)sectors64;
         if (g_active_drives == 0) {
-            kklogf_color("Disk %d [sata]", 0x009000, i);
+            klog("Disk %d [sata]\n", i, 0x009000);
         }
         g_drives[g_active_drives].ata_base = SATA_DRIVE_MARKER;
         g_drives[g_active_drives].is_slave = (uint8_t)i;
@@ -716,7 +716,7 @@ uint32_t fs_create_file(const char* name, const char* main_tag) {
     inode_t existing_check;
     read_inode(g_current_dir, &existing_check);
     if (dir_lookup(&existing_check, name) >= 0) {
-        klog_status("FILE ALREADY EXISTS", 0xFF0000);
+        klog("sysmsg: FILE ALREADY EXISTS\n", 0xFF0000);
         return (uint32_t)-1;
     }
     int idx = alloc_inode();
@@ -748,7 +748,7 @@ int fs_create_dir(const char* name, uint32_t parent_inode_idx) {
     inode_t existing_check;
     read_inode(parent_inode_idx, &existing_check);
     if (dir_lookup(&existing_check, name) >= 0) {
-        klog_status("DIRECTORY ALREADY EXISTS", 0xFF0000);
+        klog("sysmsg: DIRECTORY ALREADY EXISTS\n", 0xFF0000);
         return -1;
     }
     int idx = alloc_inode();

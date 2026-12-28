@@ -156,12 +156,12 @@ static void ps2_keyboard_init(void) {
     ps2_flush();
 
     if (ps2_device_send(0, 0xFF) < 0) {
-        klog_color("ps2: keyboard did not answer reset\n", 0xFFFF00);
+        klog("ps2: keyboard did not answer reset\n", 0xFFFF00);
         return;
     }
     int bat = ps2_read(1000);
     if (bat != 0xAA) {
-        klogf_color("ps2: keyboard self-test returned 0x%x\n", 0xFFFF00, bat < 0 ? 0xFFFF : bat);
+        klog("ps2: keyboard self-test returned 0x%x\n", bat < 0 ? 0xFFFF : bat, 0xFFFF00);
     }
     ps2_flush();
 
@@ -170,11 +170,11 @@ static void ps2_keyboard_init(void) {
         ps2_device_send(0, 0x02);
     }
     if (ps2_device_send(0, 0xF4) < 0) {
-        klog_color("ps2: keyboard refused enable scanning\n", 0xFFFF00);
+        klog("ps2: keyboard refused enable scanning\n", 0xFFFF00);
         return;
     }
     g_kbd_ok = 1;
-    klog_status("PS/2 KEYBOARD READY", 0x00FF00);
+    klog("sysmsg: PS/2 KEYBOARD READY\n", 0x00FF00);
 }
 
 static void ps2_mouse_init(void) {
@@ -197,7 +197,7 @@ static void ps2_mouse_init(void) {
         return;
     }
     g_mouse_ok = 1;
-    klog_status("PS/2 MOUSE READY", 0x00FF00);
+    klog("sysmsg: PS/2 MOUSE READY\n", 0x00FF00);
 }
 
 void ps2_init(void) {
@@ -206,7 +206,7 @@ void ps2_init(void) {
     g_mouse_ok = 0;
 
     if (inb(PS2_STATUS) == 0xFF) {
-        klog_color("ps2: no controller present\n", 0xFFFF00);
+        klog("ps2: no controller present\n", 0xFFFF00);
         return;
     }
 
@@ -216,7 +216,7 @@ void ps2_init(void) {
 
     int cfg = ps2_read_config();
     if (cfg < 0) {
-        klog_color("ps2: controller did not return config byte\n", 0xFFFF00);
+        klog("ps2: controller did not return config byte\n", 0xFFFF00);
         return;
     }
     cfg &= ~(PS2_CFG_IRQ1 | PS2_CFG_IRQ12 | PS2_CFG_CLK1_OFF | PS2_CFG_CLK2_OFF);
@@ -226,7 +226,7 @@ void ps2_init(void) {
     if (ps2_command(0xAA) == 0) {
         int st = ps2_read(500);
         if (st != 0x55) {
-            klogf_color("ps2: controller self-test returned 0x%x\n", 0xFFFF00, st < 0 ? 0xFFFF : st);
+            klog("ps2: controller self-test returned 0x%x\n", st < 0 ? 0xFFFF : st, 0xFFFF00);
         }
     }
     ps2_flush();
@@ -253,7 +253,7 @@ void ps2_init(void) {
     ps2_flush();
 
     if (!g_kbd_ok && !g_mouse_ok) {
-        klog_color("ps2: no devices found\n", 0xFFFF00);
+        klog("ps2: no devices found\n", 0xFFFF00);
     }
 }
 

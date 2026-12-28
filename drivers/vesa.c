@@ -1,21 +1,14 @@
-//standartized VESA graphics driver, set to FullHD 1080p b default, can be changed in loader.s
 
 #include "vesa.h"
 #include "font.h"
 #include <stdint.h>
 #include "string.h"
 #include "pmm.h"
-#include "klog.h"
 #include "ps2.h"
 
 int c_x = 0;
 int c_y = 0;
-int sc_x = 0;
-int sc_y = 0;
-int capp_x = 0;
-int capp_y = 0;
 int vesa_ready = 0;
-int screen_app_mode = 0;
 
 static volatile uint8_t *lfb = 0;
 static uint8_t *back = 0;
@@ -30,12 +23,10 @@ static uint32_t mouse_under[MOUSE_BOX][MOUSE_BOX];
 static int mouse_prev_x = -1, mouse_prev_y = -1;
 static int mouse_has_saved = 0;
 
-// reports screen size from bootloader
 uint32_t Wwidth(void)  { return fb_width; }
 uint32_t Hheight(void) { return fb_height; }
 uint32_t Wpitch(void)  { return fb_pitch; }
 
-// initializes memory part for vesa buffers
 void vesa_init_from_params(uint32_t phys_addr, uint32_t width, uint32_t height, uint32_t bpp, uint32_t pitch) {
     if (width == 0 || height == 0 || width > 8192 || height > 8192) {
         width = 1920; height = 1080; bpp = 32; pitch = width * 4;
@@ -85,7 +76,6 @@ static void *vesa_memmove(void *dst, const void *src, uint32_t n) {
     return dst;
 }
 
-// puts pixel on coordinates with 32bit colour
 static inline void put_pixel_32(int x, int y, uint32_t color) {
     if (x < 0 || (uint32_t)x >= fb_width || y < 0 || (uint32_t)y >= fb_height) return;
     uint32_t offset = (y * fb_pitch) + (x * (fb_bpp / 8));
@@ -94,55 +84,14 @@ static inline void put_pixel_32(int x, int y, uint32_t color) {
     *p = color;
 }
 
-// 
-void vesa_draw_char_34(char c, int x, int y, uint32_t fg_color, uint32_t bg_color) {
-    if (!vesa_ready) return;
-    if (c < 0 || c > 127) return;
-
-    if (x < 0 || y < 0 || (uint32_t)(x + 8) > fb_width || (uint32_t)(y + 8) > fb_height) {
-        const unsigned char *glyph_s = font8x8_basic[(int)c];
-        for (int cy = 0; cy < 8; cy++) {
-            unsigned char row = glyph_s[cy];
-            for (int cx = 0; cx < 8; cx++) {
-                vesa_putpixel(x + cx, y + cy, (row & (1 << cx)) ? fg_color : bg_color);
-            }
-        }
-        return;
-    }
-
-    const unsigned char *glyph = font8x8_basic[(int)c];
-
-    if (fb_bpp == 32) {
-        for (int cy = 0; cy < 8; cy++) {
-            unsigned char row = glyph[cy];
-            uint32_t *p = (uint32_t*)(back + (y + cy) * fb_pitch + x * 4);
-            for (int cx = 0; cx < 8; cx++) {
-                p[cx] = (row & (1 << cx)) ? fg_color : bg_color;
-            }
-        }
-    } else if (fb_bpp == 24) {
-        for (int cy = 0; cy < 8; cy++) {
-            unsigned char row = glyph[cy];
-            uint8_t *p = back + (y + cy) * fb_pitch + x * 4;
-            for (int cx = 0; cx < 8; cx++) {
-                uint32_t col = (row & (1 << cx)) ? fg_color : bg_color;
-                p[cx * 4 + 0] = col & 0xFF;
-                p[cx * 4 + 1] = (col >> 8) & 0xFF;
-                p[cx * 4 + 2] = (col >> 16) & 0xFF;
-            }
-        }
-    } else if (fb_bpp == 8) {
-        for (int cy = 0; cy < 8; cy++) {
-            unsigned char row = glyph[cy];
-            for (int cx = 0; cx < 8; cx++) {
-                lfb[(y + cy) * fb_pitch + (x + cx)] = (uint8_t)((row & (1 << cx)) ? fg_color : bg_color);
-            }
+void vesa_draw_char(char c, int x, int y, uint32_t fg_color, uint32_t bg_color) {
+    if (!vesa_ready || c < 0) return;
+    for (int cy = 0; cy < 8; cy++) {
+        unsigned char row = font8x8_basic[(int)c][cy];
+        for (int cx = 0; cx < 8; cx++) {
+            vesa_putpixel(x + cx, y + cy, (row & (1 << cx)) ? fg_color : bg_color);
         }
     }
-}
-
-void vesa_putpixel_34(int x, int y, uint32_t color) {
-    vesa_putpixel(x, y, color);
 }
 
 void vesa_putpixel(int x, int y, uint32_t color) {
@@ -159,7 +108,6 @@ void vesa_putpixel(int x, int y, uint32_t color) {
     }
 }
 
-//whole screen to color
 void vesa_clear(uint32_t color) {
     if (!vesa_ready) return;
     vesa_draw_rec(0, 0, (int)fb_width, (int)fb_height, color);
@@ -167,13 +115,11 @@ void vesa_clear(uint32_t color) {
     c_y = 0;
 }
 
-//swap framebuffer for backbuffer
 void vesa_swap(void) {
     if (!vesa_ready || !back) return;
     memcpy((void*)lfb, (void*)back, fb_height * fb_pitch);
 }
 
-// scrolls with framebuffer history
 void vesa_scroll(int lines) {
     if (!vesa_ready) return;
     if (lines <= 0) return;
@@ -191,79 +137,6 @@ void vesa_scroll(int lines) {
         vesa_memmove(back, back + bytes, remaining);
         memset(back + remaining, 0, bytes);
         vesa_swap();
-    }
-}
-
-//wrapper
-void vesa_draw_char(char c, int x, int y, uint32_t fg_color, uint32_t bg_color) {
-    vesa_draw_char_34(c, x, y, fg_color, bg_color);
-}
-
-
-void vesa_print_char(char c) {
-    if (!vesa_ready) return;
-    if (c == '\n') {
-        c_x = 0;
-        c_y += 8;
-        return;
-    }
-    if (c == '\b') {
-        if (c_x >= 8) {
-            c_x -= 8;
-            vesa_draw_rec(c_x, c_y, 8, 8, 0x000000);
-        } else if (c_y >= 8) {
-            c_y -= 8;
-            c_x = (int)fb_width - 8;
-            vesa_draw_rec(c_x, c_y, 8, 8, 0x000000);
-        }
-        return;
-    }
-    if (c == '\r') return;
-
-    if (c_x + 8 > (int)fb_width) {
-        c_x = 0;
-        c_y += 8;
-    }
-    vesa_draw_char(c, c_x, c_y, 0xFFFFFF, 0x000000);
-    c_x += 8;
-}
-
-void vesa_print_string(const char *str) {
-    if (!str) return;
-    while (*str) {
-        vesa_print_char(*str++);
-    }
-}
-
-void vesa_draw_hor(int x, int y, int a, uint32_t col ) {
-    if (!vesa_ready || y < 0 || (uint32_t)y >= fb_height) return;
-    int x0 = x, x1 = x + a;
-    if (x0 < 0) x0 = 0;
-    if ((uint32_t)x1 > fb_width) x1 = (int)fb_width;
-    if (x1 <= x0) return;
-
-    if (fb_bpp == 32) {
-        uint32_t *p = (uint32_t*)(back + (uint32_t)y * fb_pitch + (uint32_t)x0 * 4);
-        for (int c = x0; c < x1; c++) *p++ = col;
-    } else {
-        for (int c = x0; c < x1; c++) vesa_putpixel(c, y, col);
-    }
-}
-
-void vesa_draw_ver(int x, int y, int a, uint32_t col ) {
-    if (!vesa_ready || x < 0 || (uint32_t)x >= fb_width) return;
-    int y0 = y, y1 = y + a;
-    if (y0 < 0) y0 = 0;
-    if ((uint32_t)y1 > fb_height) y1 = (int)fb_height;
-
-    if (fb_bpp == 32) {
-        uint8_t *row = back + (uint32_t)y0 * fb_pitch + (uint32_t)x * 4;
-        for (int r = y0; r < y1; r++) {
-            *(uint32_t*)row = col;
-            row += fb_pitch;
-        }
-    } else {
-        for (int r = y0; r < y1; r++) vesa_putpixel(x, r, col);
     }
 }
 
@@ -291,7 +164,9 @@ void vesa_draw_rec(int x, int y, int width, int height, uint32_t col ) {
 
 static uint32_t vesa_get_backpixel(int x, int y) {
     if (x < 0 || (uint32_t)x >= fb_width || y < 0 || (uint32_t)y >= fb_height) return 0;
-    if (fb_bpp == 32) {
+    if (fb_bpp == 8) {
+        return lfb[y * fb_pitch + x];
+    } else if (fb_bpp == 32) {
         return *(uint32_t*)(back + y * fb_pitch + x * 4);
     } else if (fb_bpp == 24) {
         uint8_t *p = back + y * fb_pitch + x * 4;
@@ -323,103 +198,24 @@ void mouse_draw() {
     mouse_has_saved = 1;
 }
 
-#define VESA_MAX_BUTTONS 32
+#define CURSOR_BOX 10
 
-typedef struct {
-    int x, y, w, h;
-    uint32_t color;
-    char label[32];
-    void (*on_click)(void);
-    int active;
-} vesa_button_t;
+void vesa_swap_cursor(void) {
+    if (!vesa_ready) return;
+    uint32_t under[CURSOR_BOX][CURSOR_BOX];
+    int x0 = c_x > 0 ? c_x - 1 : 0;
+    int y0 = c_y > 0 ? c_y - 1 : 0;
+    int x1 = c_x + 8 < (int)fb_width ? c_x + 8 : (int)fb_width - 1;
+    int y1 = c_y + 8 < (int)fb_height ? c_y + 8 : (int)fb_height - 1;
 
-static vesa_button_t g_buttons[VESA_MAX_BUTTONS];
-static int g_button_count = 0;
-
-static uint32_t vesa_darken(uint32_t color) {
-    uint32_t r = (color >> 16) & 0xFF;
-    uint32_t g = (color >> 8) & 0xFF;
-    uint32_t b = color & 0xFF;
-    r = r > 40 ? r - 40 : 0;
-    g = g > 40 ? g - 40 : 0;
-    b = b > 40 ? b - 40 : 0;
-    return (r << 16) | (g << 8) | b;
-}
-
-void vesa_draw_button(int x, int y, int w, int h, uint32_t color, const char* label, void (*on_click)(void)) {
-    if (!vesa_ready || w <= 0 || h <= 0) return;
-
-    vesa_draw_rec(x, y, w, h, color);
-    uint32_t border = vesa_darken(color);
-    vesa_draw_hor(x, y, w, border);
-    vesa_draw_hor(x, y + h - 1, w, border);
-    vesa_draw_ver(x, y, h, border);
-    vesa_draw_ver(x + w - 1, y, h, border);
-
-    if (label) {
-        int len = 0;
-        while (label[len] && len < 31) len++;
-        int text_w = len * 8;
-        int lx = x + (w - text_w) / 2;
-        int ly = y + (h - 8) / 2;
-        if (lx < x) lx = x;
-        if (ly < y) ly = y;
-        for (int i = 0; i < len; i++) {
-            vesa_draw_char(label[i], lx + i * 8, ly, 0xFFFFFF, color);
+    for (int y = y0; y <= y1; y++) {
+        for (int x = x0; x <= x1; x++) {
+            under[y - y0][x - x0] = vesa_get_backpixel(x, y);
+            if (x == x0) vesa_putpixel(x, y, 0xFF0000);
         }
     }
-
-    vesa_button_t* slot = 0;
-    for (int i = 0; i < g_button_count; i++) {
-        if (g_buttons[i].active && g_buttons[i].x == x && g_buttons[i].y == y) {
-            slot = &g_buttons[i];
-            break;
-        }
+    vesa_swap();
+    for (int y = y0; y <= y1; y++) {
+        for (int x = x0; x <= x1; x++) vesa_putpixel(x, y, under[y - y0][x - x0]);
     }
-    if (!slot && g_button_count < VESA_MAX_BUTTONS) {
-        slot = &g_buttons[g_button_count++];
-    }
-    if (!slot) return;
-
-    slot->x = x;
-    slot->y = y;
-    slot->w = w;
-    slot->h = h;
-    slot->color = color;
-    slot->on_click = on_click;
-    slot->active = 1;
-    int i = 0;
-    if (label) {
-        for (; label[i] && i < 31; i++) slot->label[i] = label[i];
-    }
-    slot->label[i] = 0;
-}
-
-void vesa_buttons_clear(void) {
-    g_button_count = 0;
-    for (int i = 0; i < VESA_MAX_BUTTONS; i++) g_buttons[i].active = 0;
-}
-
-void vesa_buttons_poll(void) {
-    if (g_button_count == 0) return;
-    int mx, my;
-    if (!mouse_poll_click(&mx, &my)) return;
-    for (int i = 0; i < g_button_count; i++) {
-        vesa_button_t* b = &g_buttons[i];
-        if (!b->active) continue;
-        if (mx >= b->x && mx < b->x + b->w && my >= b->y && my < b->y + b->h) {
-            if (b->on_click) b->on_click();
-        }
-    }
-}
-
-void screen_appmode() {
-    if (screen_app_mode == 0){
-        screen_app_mode = 1;
-    } else {
-        screen_app_mode = 0;
-    }
-    mouse_has_saved = 0;
-    capp_x = 1;
-    capp_y = 1;
 }

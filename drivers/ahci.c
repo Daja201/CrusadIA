@@ -371,7 +371,7 @@ static void ahci_probe_controller(pci_device_t* pci_dev) {
 
     uint32_t mmio_base;
     if (!ahci_resolve_bar5(pci_dev, &mmio_base)) {
-        kklog("ahci: controller bar above 4gb, skipping");
+        klog("ahci: controller bar above 4gb, skipping\n");
         return;
     }
 
@@ -441,9 +441,9 @@ void ahci_init(void) {
     }
 
     if (g_device_count == 0) {
-        kklog("ahci: no sata/ata devices found");
+        klog("ahci: no sata/ata devices found\n");
     } else {
-        kklogf("ahci: %d drive(s) ready\n", g_device_count);
+        klog("ahci: %d drive(s) ready\n\n", g_device_count);
     }
 }
 

@@ -2,16 +2,10 @@
 #define KLOG_H
 #include "vesa.h"
 #include <stdint.h>
-void klog(const char *msg);
-void klogol(const char *msg, uint32_t color);
-void kklog(const char *msg);
-void klogf(const char *fmt, ...);
-void kklogf(const char *fmt, ...);
+
+#define KLOG_ARGC(_1, _2, _3, _4, _5, _6, _7, _8, n, ...) n
+#define klog(...) klog_(KLOG_ARGC(__VA_ARGS__, 8, 7, 6, 5, 4, 3, 2, 1), __VA_ARGS__)
+
+void klog_(int argc, const char *fmt, ...);
 void logo(void);
-void klog_color(const char* msg, uint32_t color);
-void kklog_color(const char* msg, uint32_t color);
-void klogf_color(const char *fmt, uint32_t color, ...);
-void kklogf_color(const char *fmt, uint32_t color, ...);
-void cursor(char func);
-void klog_status(const char *status_str, uint32_t color);
 #endif

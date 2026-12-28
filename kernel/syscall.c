@@ -44,7 +44,7 @@ uint32_t syscall_dispatch(registers_t *regs) {
             if (!buf) return (uint32_t)-1;
             for (uint32_t i = 0; i < len; i++) {
                 char c[2] = { buf[i], 0 };
-                klog(c);
+                klog("%s", c);
             }
             return len;
         }

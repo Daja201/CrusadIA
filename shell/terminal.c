@@ -2,22 +2,18 @@
 #include "commands.h"
 #include "klog.h"
 #include "string.h"
-#include "vesa.h"
-#include "focus.h"
 
 #define HISTORY_SIZE 16
 
-char cmd_buf[CMD_BUF_SIZE];
-int cmd_len = 0;
 char g_current_path[64] = "";
 
-int sac_x = 0;
-int sac_y = 0;
-
+static char cmd_buf[CMD_BUF_SIZE];
+static int cmd_len = 0;
 static int cmd_pos = 0;
-static int cursor_shown_at = 0;
+static int start_x = 0;
+static int start_y = 0;
 
-static char cmd_history[HISTORY_SIZE][CMD_BUF_SIZE];
+static char history[HISTORY_SIZE][CMD_BUF_SIZE];
 static int history_count = 0;
 static int history_pos = 0;
 
@@ -42,44 +38,24 @@ int stdin_getc(void) {
     return (int)(unsigned char)c;
 }
 
-static void screen_pos_for(int pos, int* out_x, int* out_y) {
+static void redraw(int erase) {
+    c_x = start_x;
+    c_y = start_y;
+    klog("%s", cmd_buf);
+    for (int i = 0; i < erase; i++) klog(" ");
+
     int cells = (int)Wwidth() / 8;
-    int col0 = sac_x / 8;
-    int total = col0 + pos;
-    int row = total / cells;
-    int col = total % cells;
-    *out_x = col * 8;
-    *out_y = sac_y + row * 8;
+    int col = start_x / 8;
+    start_y = c_y - (col + cmd_len + erase) / cells * 8;
+    c_x = (col + cmd_pos) % cells * 8;
+    c_y = start_y + (col + cmd_pos) / cells * 8;
 }
 
-static void draw_char_at_pos(int pos) {
-    int x, y;
-    screen_pos_for(pos, &x, &y);
-    char ch = (pos < cmd_len) ? cmd_buf[pos] : ' ';
-    vesa_draw_char_34(ch, x, y, 0xFFFFFF, 0x000000);
-}
-
-static void move_cursor_to(int pos) {
-    draw_char_at_pos(cursor_shown_at);
-    screen_pos_for(pos, &c_x, &c_y);
-    cursor('d');
-    cursor_shown_at = pos;
-}
-
-static void redraw_from(int from_pos, int old_len) {
-    move_cursor_to(from_pos);
-    int pos = from_pos;
-    for (int i = from_pos; i < cmd_len; i++) {
-        char s[2] = { cmd_buf[i], 0 };
-        klog(s);
-        pos = i + 1;
-    }
-    for (int i = cmd_len; i < old_len; i++) {
-        klog(" ");
-        pos = i + 1;
-    }
-    cursor_shown_at = pos;
-    move_cursor_to(cmd_pos);
+static void set_line(const char* line) {
+    int old_len = cmd_len;
+    strcpy(cmd_buf, line);
+    cmd_len = cmd_pos = strlen(cmd_buf);
+    redraw(old_len > cmd_len ? old_len - cmd_len : 0);
 }
 
 void execute_command(char* line) {
@@ -109,142 +85,67 @@ void execute_command(char* line) {
 }
 
 static void history_add(const char* cmd) {
-    if (cmd[0] == '\0') return;
-    if (history_count > 0 && strcmp(cmd_history[history_count - 1], cmd) == 0) {
-        history_pos = history_count;
-        return;
-    }
-    if (history_count == HISTORY_SIZE) {
-        for (int i = 1; i < HISTORY_SIZE; i++) {
-            strcpy(cmd_history[i - 1], cmd_history[i]);
+    if (cmd[0] != '\0' && (history_count == 0 || strcmp(history[history_count - 1], cmd) != 0)) {
+        if (history_count == HISTORY_SIZE) {
+            for (int i = 1; i < HISTORY_SIZE; i++) strcpy(history[i - 1], history[i]);
+            history_count--;
         }
-        history_count--;
+        strcpy(history[history_count++], cmd);
     }
-    strcpy(cmd_history[history_count], cmd);
-    history_count++;
     history_pos = history_count;
 }
 
-static void clear_current_line(void) {
-    move_cursor_to(cmd_len);
-    while (cmd_len > 0) {
-        cmd_len--;
-        klog("\b");
-    }
-    cmd_pos = 0;
-    cursor_shown_at = 0;
-}
-
-static void history_recall(int idx) {
-    clear_current_line();
-    if (idx >= 0 && idx < history_count) {
-        strcpy(cmd_buf, cmd_history[idx]);
-        cmd_len = strlen(cmd_buf);
-        klog(cmd_buf);
-        cmd_pos = cmd_len;
-        cursor_shown_at = cmd_len;
-    }
-}
-
 void terminal_show_prompt(void) {
-    klog_color("CRUSADER", 0xFFFF00);
-    klog_color(g_current_path, 0xFFA500);
-    klog_color(">> ", 0xFFFF00);
-    sac_x = c_x;
-    sac_y = c_y;
-    cmd_pos = 0;
-    cursor_shown_at = 0;
+    klog("CRUSADER%s>> ", g_current_path, 0xFFFF00);
+    start_x = c_x;
+    start_y = c_y;
+    cmd_len = cmd_pos = 0;
+    cmd_buf[0] = 0;
+}
+
+static void submit(void) {
+    cmd_pos = cmd_len;
+    redraw(0);
+    klog("\n");
+    history_add(cmd_buf);
+    execute_command(cmd_buf);
+    terminal_show_prompt();
 }
 
 void terminal_key(char c) {
-
     terminal_dirty = 1;
-
-    if (focus_active()) {
-        focus_dispatch(c);
-        return;
-    }
-
-    if (c == 0) return;
+    if (c == 0 || c == ARROW_ESC) return;
 
     if (cmd_len == 0) {
-        sac_x = c_x;
-        sac_y = c_y;
-        cursor_shown_at = 0;
-    }
-
-    if (c == ARROW_UP) {
-        if (history_count == 0) return;
-        if (history_pos > 0) history_pos--;
-        history_recall(history_pos);
-        return;
-    }
-
-    if (c == ARROW_DOWN) {
-        if (history_count == 0) return;
-        if (history_pos < history_count - 1) {
-            history_pos++;
-            history_recall(history_pos);
-        } else {
-            history_pos = history_count;
-            clear_current_line();
-        }
-        return;
-    }
-
-    if (c == ARROW_ESC) {
-        return;
-    }
-
-    if (c == ARROW_LEFT) {
-        if (cmd_pos > 0) {
-            cmd_pos--;
-            move_cursor_to(cmd_pos);
-        }
-        return;
-    }
-
-    if (c == ARROW_RIGHT) {
-        if (cmd_pos < cmd_len) {
-            cmd_pos++;
-            move_cursor_to(cmd_pos);
-        }
-        return;
+        start_x = c_x;
+        start_y = c_y;
     }
 
     if (c == '\n') {
-        cmd_buf[cmd_len] = 0;
-        klog("\n");
-        history_add(cmd_buf);
-        execute_command(cmd_buf);
-        cmd_len = 0;
-        cmd_pos = 0;
-        cursor_shown_at = 0;
-        if (screen_app_mode == 0) {
-            terminal_show_prompt();
-        }
-        return;
-    }
-
-    if (c == '\b') {
-        if (cmd_pos > 0) {
-            int old_len = cmd_len;
-            int pos = cmd_pos;
-            for (int i = pos - 1; i < old_len - 1; i++) cmd_buf[i] = cmd_buf[i + 1];
-            cmd_len = old_len - 1;
-            cmd_pos = pos - 1;
-            redraw_from(cmd_pos, old_len);
-        }
-        return;
-    }
-
-    if (cmd_len < CMD_BUF_SIZE - 1) {
-        int old_len = cmd_len;
-        int pos = cmd_pos;
-        for (int i = old_len; i > pos; i--) cmd_buf[i] = cmd_buf[i - 1];
-        cmd_buf[pos] = c;
-        cmd_len = old_len + 1;
-        cmd_pos = pos + 1;
-        redraw_from(pos, old_len);
+        submit();
+    } else if (c == ARROW_UP) {
+        if (history_count == 0) return;
+        if (history_pos > 0) history_pos--;
+        set_line(history[history_pos]);
+    } else if (c == ARROW_DOWN) {
+        if (history_count == 0) return;
+        if (history_pos < history_count) history_pos++;
+        set_line(history_pos < history_count ? history[history_pos] : "");
+    } else if (c == ARROW_LEFT || c == ARROW_RIGHT) {
+        int next = cmd_pos + (c == ARROW_LEFT ? -1 : 1);
+        if (next < 0 || next > cmd_len) return;
+        cmd_pos = next;
+        redraw(0);
+    } else if (c == '\b') {
+        if (cmd_pos == 0) return;
+        for (int i = cmd_pos - 1; i < cmd_len; i++) cmd_buf[i] = cmd_buf[i + 1];
+        cmd_len--;
+        cmd_pos--;
+        redraw(1);
+    } else if (cmd_len < CMD_BUF_SIZE - 1) {
+        for (int i = cmd_len + 1; i > cmd_pos; i--) cmd_buf[i] = cmd_buf[i - 1];
+        cmd_buf[cmd_pos++] = c;
+        cmd_len++;
+        redraw(0);
     }
 }

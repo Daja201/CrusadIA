@@ -56,11 +56,8 @@ void kernel_task_main() {
         }
 
         if (needs_redraw) {
-            cursor('d');
-            if (screen_app_mode == 0) {
-                mouse_draw();
-            }
-            vesa_swap();
+            mouse_draw();
+            vesa_swap_cursor();
         }
         asm volatile("hlt");
     }
@@ -78,13 +75,13 @@ void kmain(unsigned long mb_magic, unsigned long mb_info) {
     c_x = 0;
     c_y = 0;
     logo();
-    klog_status("PAGING OK", 0x00FF00);
-    klogf_color("sysmsg: VESA OK %dx%dx%d\n", 0x00FF00, Wwidth(), Hheight(), boot_fb_bpp);
+    klog("sysmsg: PAGING OK\n", 0x00FF00);
+    klog("sysmsg: VESA OK %dx%dx%d\n", Wwidth(), Hheight(), boot_fb_bpp, 0x00FF00);
     ahci_init();
-    klog_status("AHCI OK", 0x00FF00);
+    klog("sysmsg: AHCI OK\n", 0x00FF00);
     drives();
     vfs_init();
-    klog_status("FILESYSTEM OK", 0x00FF00);
+    klog("sysmsg: FILESYSTEM OK\n", 0x00FF00);
     env_init();
     timer_init(1000); 
     init_multitasking();
@@ -92,11 +89,11 @@ void kmain(unsigned long mb_magic, unsigned long mb_info) {
     tss_allow_io_range(0x1F0, 8);
     tss_allow_io_range(0x170, 8);
     create_task(kernel_task_main, 2);
-    klog_status("MULTITASKING OK", 0x00FF00);
+    klog("sysmsg: MULTITASKING OK\n", 0x00FF00);
     ps2_init();
-    klog_status("PS/2 OK", 0x00FF00);
+    klog("sysmsg: PS/2 OK\n", 0x00FF00);
     char *argv[] = { (char*)"time", NULL };
-    klog_color("boot time:", 0x00FF00);
+    klog("boot time:", 0x00FF00);
     cmd_time(1, argv);
     klog("\n");
     vesa_swap();

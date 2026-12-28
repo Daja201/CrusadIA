@@ -7,7 +7,6 @@
 #include "vfs.h"
 #include "fcntl.h"
 #include "klog.h"
-#include "string.h"
 #include "rtc.h"
 #include "vesa.h"
 #include "pmm.h"
@@ -24,14 +23,12 @@ void cmd_exec(int argc, char** argv);
 void cmd_export(int argc, char** argv);
 void cmd_unset(int argc, char** argv);
 void cmd_printenv(int argc, char** argv);
-extern uint32_t pci_config_read(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset);
-extern void pci_config_write(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset, uint32_t value);
 
 void cmd_help(int argc, char** argv) {
-    kklog_color("Welcome to Crusader OS made by David Zapletal", 0xFF0000);
-    kklog_color("Source code shoould be available on: https://github.com/Daja201/Crusader-OS-v03", 0xFF0000);
-    kklog_color("Feel free to copy and change source code for yourself.", 0xFF0000);
-    kklog_color("Run command: 'lib' for info about commands and whole system.", 0xFF0000);
+    klog("Welcome to Crusader OS made by David Zapletal\n", 0xFF0000);
+    klog("Source code shoould be available on: https://github.com/Daja201/Crusader-OS-v03\n", 0xFF0000);
+    klog("Feel free to copy and change source code for yourself.\n", 0xFF0000);
+    klog("Run command: 'lib' for info about commands and whole system.\n", 0xFF0000);
 }
 
 void cmd_cow(int argc, char** argv) {
@@ -93,7 +90,7 @@ void cmd_mem(int argc, char** argv) {
     (void)argc;
     (void)argv;
     uint32_t free_kb = pmm_count_mem();
-    klogf("Free memory: %d KB (%d MB)\n", free_kb, free_kb / 1024);
+    klog("Free memory: %d KB (%d MB)\n", free_kb, free_kb / 1024);
 }
 
 void cmd_meow(int argc, char** argv) {
@@ -111,7 +108,7 @@ void cmd_meow(int argc, char** argv) {
 "   |        |/ /     \n"
 "   |  | |   | /   \n"
 "   \\ ml lm /_/      \n";
-    vesa_print_string(cat);
+    klog("%s", cat);
 }
 
 void cmd_ld(int argc, char** argv) {
@@ -119,7 +116,7 @@ void cmd_ld(int argc, char** argv) {
     (void)argv;
     int count = vfs_drive_count();
     if (count <= 0) {
-        kklog_color("No drives detected.", 0xFF0000);
+        klog("No drives detected.\n", 0xFF0000);
         return;
     }
     int mounts = vfs_mount_count();
@@ -135,24 +132,24 @@ void cmd_ld(int argc, char** argv) {
         const char* whole_desc = (fs != VFS_FS_NONE) ? vfs_fs_name(fs)
                                 : (part_count > 0) ? "partitioned"
                                 : "no filesystem";
-        klogf("d%d  %d MB  [%s]  %s\n", i, (int)vfs_drive_size_mb(i), vfs_drive_bus(i), whole_desc);
+        klog("d%d  %d MB  [%s]  %s\n", i, (int)vfs_drive_size_mb(i), vfs_drive_bus(i), whole_desc);
 
         for (int j = 0; j < mounts; j++) {
             vfs_mount_info_t info;
             if (vfs_mount_get(j, &info) != 0 || info.drive != i || info.part_lba != 0) continue;
-            klogf("    mounted at %s\n", info.mountpoint);
+            klog("    mounted at %s\n", info.mountpoint);
         }
         if (has_table && part_count > 0) {
             for (int p = 0; p < PART_MAX; p++) {
                 if (!table[p].used) continue;
                 int start_mb = (int)(table[p].start_lba / 2048);
                 int size_mb = (int)(table[p].sector_count / 2048);
-                klogf("  [%d] %s  start=%dMB  size=%dMB\n", p, part_type_name(table[p].type), start_mb, size_mb);
+                klog("  [%d] %s  start=%dMB  size=%dMB\n", p, part_type_name(table[p].type), start_mb, size_mb);
                 for (int j = 0; j < mounts; j++) {
                     vfs_mount_info_t info;
                     if (vfs_mount_get(j, &info) != 0 || info.drive != i) continue;
                     if (info.part_lba != table[p].start_lba) continue;
-                    klogf("      mounted at %s\n", info.mountpoint);
+                    klog("      mounted at %s\n", info.mountpoint);
                 }
             }
         }
@@ -164,28 +161,28 @@ static void drive_label(int drive, char* out);
 
 void cmd_mkpart(int argc, char** argv) {
     if (argc < 6 || !is_fs_name(argv[5])) {
-        kklog("Usage: mkpart <drive> <index 0-3> <start_mb> <size_mb> cos");
-        kklog("  e.g. a small 2GB CrusadIA slice starting right after a 256MB boot area:");
-        kklog("       mkpart d0 0 256 2048 cos");
+        klog("Usage: mkpart <drive> <index 0-3> <start_mb> <size_mb> cos\n");
+        klog("  e.g. a small 2GB CrusadIA slice starting right after a 256MB boot area:\n");
+        klog("       mkpart d0 0 256 2048 cos\n");
         return;
     }
     int index = atoi(argv[2]);
     uint32_t start_mb = (uint32_t)atoi(argv[3]);
     uint32_t size_mb = (uint32_t)atoi(argv[4]);
     int r = vfs_part_create(argv[1], index, start_mb, size_mb, argv[5]);
-    if (r != 0) klogf("mkpart: %s\n", vfs_strerror(r));
-    else klogf("Created partition %d on %s (%d MB at %d MB)\n", index, argv[1], (int)size_mb, (int)start_mb);
+    if (r != 0) klog("mkpart: %s\n", vfs_strerror(r));
+    else klog("Created partition %d on %s (%d MB at %d MB)\n", index, argv[1], (int)size_mb, (int)start_mb);
 }
 
 void cmd_rmpart(int argc, char** argv) {
     if (argc < 3) {
-        kklog("Usage: rmpart <drive> <index 0-3>");
+        klog("Usage: rmpart <drive> <index 0-3>\n");
         return;
     }
     int index = atoi(argv[2]);
     int r = vfs_part_delete(argv[1], index);
-    if (r != 0) klogf("rmpart: %s\n", vfs_strerror(r));
-    else klogf("Removed partition %d from %s (data left on disk, only the table entry was cleared)\n", index, argv[1]);
+    if (r != 0) klog("rmpart: %s\n", vfs_strerror(r));
+    else klog("Removed partition %d from %s (data left on disk, only the table entry was cleared)\n", index, argv[1]);
 }
 
 void cmd_clear(int argc, char** argv) {
@@ -193,7 +190,7 @@ void cmd_clear(int argc, char** argv) {
 }
 
 void cmd_reboot(int argc, char** argv) {
-    kklog("reboot in process\n");
+    klog("reboot in process\n\n");
     reboot_triple_fault();
 
 }
@@ -203,16 +200,16 @@ void cmd_time(int argc, char** argv) {
     int hour, min, sec;
     rtc_get_datetime(&year, &month, &day, &hour, &min, &sec);
     char b[8];
-    klog_color("RTC: ", 0x009000);
-    itoa(year, b, 10); klog_color(b, 0x009000); itoa(month, b, 10); klog_color(" ", 0x009000); klog_color(b, 0x009000); itoa(day, b, 10); klog_color(" ", 0x009000); klog_color(b, 0x009000); klog_color(" ", 0x009000);
-    itoa(hour, b, 10); klog_color(b, 0x009000); klog_color(":", 0x009000);
-    itoa(min, b, 10); klog_color(b, 0x009000); klog_color(":", 0x009000);
-    itoa(sec, b, 10); klog_color(b, 0x009000);
-    klog_color("\n", 0x009000);
+    klog("RTC: ", 0x009000);
+    itoa(year, b, 10); klog("%s", b, 0x009000); itoa(month, b, 10); klog(" ", 0x009000); klog("%s", b, 0x009000); itoa(day, b, 10); klog(" ", 0x009000); klog("%s", b, 0x009000); klog(" ", 0x009000);
+    itoa(hour, b, 10); klog("%s", b, 0x009000); klog(":", 0x009000);
+    itoa(min, b, 10); klog("%s", b, 0x009000); klog(":", 0x009000);
+    itoa(sec, b, 10); klog("%s", b, 0x009000);
+    klog("\n", 0x009000);
 }
 
 void cmd_shutdown(int argc, char** argv) {
-    kklog_color("\nPREPARING FS...\n", 0xFF0000);
+    klog("\nPREPARING FS...\n\n", 0xFF0000);
     vfs_shutdown();
     uint32_t screen_width = Wwidth();
     uint32_t screen_height = Hheight();
@@ -277,7 +274,7 @@ static int format_drive(const char* input) {
 static void read_file(const char* path) {
     int fd = r3_open(path, O_RDONLY);
     if (fd < 0) {
-        kklogf("read: %s", vfs_strerror(fd));
+        klog("read: %s\n", vfs_strerror(fd));
         return;
     }
     static uint8_t buf[32768];
@@ -287,49 +284,49 @@ static void read_file(const char* path) {
     long bytes = count ? r3_read(fd, buf, count) : 0;
     r3_close(fd);
     if (bytes <= 0) {
-        kklog("Error: Could not read file (or file is empty)");
+        klog("Error: Could not read file (or file is empty)\n");
         return;
     }
     for (long i = 0; i < bytes && buf[i] != '\0'; i++) {
         char ch[2] = {(char)buf[i], '\0'};
-        vesa_print_string(ch);
+        klog("%s", ch);
     }
-    vesa_print_string("\n");
+    klog("\n");
 }
 
 
 void cmd_mount(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: mount <drive> [location]  (d0 = whole disk, d0.0 = partition 0)");
+        klog("Usage: mount <drive> [location]  (d0 = whole disk, d0.0 = partition 0)\n");
         return;
     }
     int r = vfs_mount(argv[1], argc > 2 ? argv[2] : 0);
     if (r != 0) {
-        kklogf("mount: %s", vfs_strerror(r));
+        klog("mount: %s\n", vfs_strerror(r));
         return;
     }
-    if (argc > 2) kklogf("Mounted %s at %s", argv[1], argv[2]);
-    else kklogf("Mounted %s", argv[1]);
+    if (argc > 2) klog("Mounted %s at %s\n", argv[1], argv[2]);
+    else klog("Mounted %s\n", argv[1]);
 }
 
 void cmd_umount(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: umount <drive|location>");
+        klog("Usage: umount <drive|location>\n");
         return;
     }
     int r = vfs_umount(argv[1]);
-    if (r != 0) kklogf("umount: %s", vfs_strerror(r));
-    else kklogf("Unmounted %s", argv[1]);
+    if (r != 0) klog("umount: %s\n", vfs_strerror(r));
+    else klog("Unmounted %s\n", argv[1]);
 }
 
 void cmd_usedisk(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: use <drive>");
+        klog("Usage: use <drive>\n");
         return;
     }
     int drive = vfs_parse_drive(argv[1]);
     if (drive < 0) {
-        kklogf("use: %s", vfs_strerror(VFS_E_NODRIVE));
+        klog("use: %s\n", vfs_strerror(VFS_E_NODRIVE));
         return;
     }
     char label[8];
@@ -342,24 +339,24 @@ void cmd_usedisk(int argc, char** argv) {
         r = vfs_mount(label, 0);
     }
     if (r == 0) r = vfs_chdir(paths[0]);
-    if (r != 0) kklogf("use: %s", vfs_strerror(r));
+    if (r != 0) klog("use: %s\n", vfs_strerror(r));
 }
 
 void cmd_find(int argc, char** argv) {
     if (argc < 2) {
-        kklogf("usage: find <tag>\n");
+        klog("usage: find <tag>\n\n");
         return;
     }
     uint32_t results[32];
     int found_count = vfs_find_by_tag(argv[1], results, 32);
     if (found_count < 0) {
-        kklogf("find: %s", vfs_strerror(found_count));
+        klog("find: %s\n", vfs_strerror(found_count));
         return;
     }
-    if (found_count == 0) kklogf("No files found with tag: %s", argv[1]);
+    if (found_count == 0) klog("No files found with tag: %s\n", argv[1]);
     else {
-        kklogf("Found %d files:", found_count);
-        for (int i = 0; i < found_count; i++) kklogf(" - Inode: %d", results[i]);
+        klog("Found %d files:\n", found_count);
+        for (int i = 0; i < found_count; i++) klog(" - Inode: %d\n", results[i]);
     }
     klog("\n");
 }
@@ -371,9 +368,9 @@ void cmd_fs(int argc, char** argv) {
     for (int i = 0; i < count; i++) {
         vfs_mount_info_t info;
         if (vfs_mount_get(i, &info) == 0)
-            klogf("%s at %s on d%d\n", vfs_fs_name(info.fs), info.mountpoint, info.drive);
+            klog("%s at %s on d%d\n", vfs_fs_name(info.fs), info.mountpoint, info.drive);
     }
-    if (!count) kklog("No filesystems are mounted.");
+    if (!count) klog("No filesystems are mounted.\n");
 }
 
 void cmd_format(int argc, char** argv) {
@@ -382,13 +379,13 @@ void cmd_format(int argc, char** argv) {
         drive = argv[i];
     }
     if (!drive) {
-        kklog("Usage: format <drive> (d0 = whole disk, d0.0 = partition 0)");
+        klog("Usage: format <drive> (d0 = whole disk, d0.0 = partition 0)\n");
         return;
     }
-    kklog_color("FORMATTING...", 0xFFFF00);
+    klog("FORMATTING...\n", 0xFFFF00);
     int r = format_drive(drive);
-    if (r != 0) kklogf("format: %s", vfs_strerror(r));
-    else kklogf("%s formatted", drive);
+    if (r != 0) klog("format: %s\n", vfs_strerror(r));
+    else klog("%s formatted\n", drive);
 }
 
 static int path_join(char* out, int outsz, const char* dir, const char* name);
@@ -408,22 +405,22 @@ static void do_ls(const char* path, int longfmt, int onecol, int recursive, int 
     vfs_dirent_t entries[64];
     int count = vfs_readdir(path, entries, 64);
     if (count < 0) {
-        kklogf("ls: cannot access '%s': %s\n", path, vfs_strerror(count));
+        klog("ls: cannot access '%s': %s\n\n", path, vfs_strerror(count));
         return;
     }
-    if (header) klogf("%s:\n", path);
+    if (header) klog("%s:\n", path);
     int col = 0;
     for (int i = 0; i < count; i++) {
         if (longfmt) {
-            klogf("%c %8d ", entries[i].is_dir ? 'd' : '-', entries[i].size);
-            klog_color(entries[i].name, entries[i].is_dir ? 0xFF0000 : 0x00FF00);
+            klog("%c %8d ", entries[i].is_dir ? 'd' : '-', entries[i].size);
+            klog("%s", entries[i].name, entries[i].is_dir ? 0xFF0000 : 0x00FF00);
             klog("\n");
         } else if (onecol) {
-            klog_color(entries[i].name, entries[i].is_dir ? 0xFF0000 : 0x00FF00);
+            klog("%s", entries[i].name, entries[i].is_dir ? 0xFF0000 : 0x00FF00);
             klog("\n");
         } else {
             klog(" ");
-            klog_color(entries[i].name, entries[i].is_dir ? 0xFF0000 : 0x00FF00);
+            klog("%s", entries[i].name, entries[i].is_dir ? 0xFF0000 : 0x00FF00);
             if (++col % 4 == 0) klog("\n");
         }
     }
@@ -466,17 +463,17 @@ void cmd_ls(int argc, char** argv) {
 
 void cmd_cd(int argc, char** argv) {
     if (argc < 2) {
-        kklogf("%s", vfs_getcwd());
+        klog("%s\n", vfs_getcwd());
         return;
     }
     int r = vfs_chdir(argv[1]);
-    if (r != 0) kklogf("cd: %s", vfs_strerror(r));
+    if (r != 0) klog("cd: %s\n", vfs_strerror(r));
 }
 
 void cmd_pwd(int argc, char** argv) {
     (void)argc;
     (void)argv;
-    kklogf("%s\n", vfs_getcwd());
+    klog("%s\n\n", vfs_getcwd());
 }
 
 static int path_join(char* out, int outsz, const char* dir, const char* name) {
@@ -491,7 +488,7 @@ static int path_join(char* out, int outsz, const char* dir, const char* name) {
 static void mkdir_one(const char* path, int parents) {
     if (!parents) {
         int r = r3_mkdir(path);
-        if (r != 0) kklogf("mkdir: cannot create directory '%s'\n", path);
+        if (r != 0) klog("mkdir: cannot create directory '%s'\n\n", path);
         return;
     }
     char buf[VFS_PATH_MAX];
@@ -512,7 +509,7 @@ void cmd_mkdir(int argc, char** argv) {
         else npaths++;
     }
     if (!npaths) {
-        kklog("Usage: mkdir [-p] <dir>...\n");
+        klog("Usage: mkdir [-p] <dir>...\n\n");
         return;
     }
     for (int i = 1; i < argc; i++) {
@@ -553,18 +550,18 @@ void cmd_rm(int argc, char** argv) {
         }
     }
     if (!npaths) {
-        kklog("Usage: rm [-rf] <path>...\n");
+        klog("Usage: rm [-rf] <path>...\n\n");
         return;
     }
     for (int i = 0; i < npaths; i++) {
         if (recursive && path_is_dir(paths[i])) {
             int r = remove_recursive(paths[i]);
-            if (r != 0 && !force) kklogf("rm: cannot remove '%s'\n", paths[i]);
+            if (r != 0 && !force) klog("rm: cannot remove '%s'\n\n", paths[i]);
         } else if (path_is_dir(paths[i])) {
-            if (!force) kklogf("rm: cannot remove '%s': is a directory\n", paths[i]);
+            if (!force) klog("rm: cannot remove '%s': is a directory\n\n", paths[i]);
         } else {
             int r = r3_unlink(paths[i]);
-            if (r != 0 && !force) kklogf("rm: cannot remove '%s'\n", paths[i]);
+            if (r != 0 && !force) klog("rm: cannot remove '%s'\n\n", paths[i]);
         }
     }
 }
@@ -618,14 +615,14 @@ void cmd_cp(int argc, char** argv) {
         }
     }
     if (npaths < 2) {
-        kklog("Usage: cp [-r] <src>... <dst>\n");
+        klog("Usage: cp [-r] <src>... <dst>\n\n");
         return;
     }
     const char* dst = paths[npaths - 1];
     int nsrc = npaths - 1;
     int dst_is_dir = path_is_dir(dst);
     if (nsrc > 1 && !dst_is_dir) {
-        kklogf("cp: target '%s' is not a directory\n", dst);
+        klog("cp: target '%s' is not a directory\n\n", dst);
         return;
     }
     for (int i = 0; i < nsrc; i++) {
@@ -638,10 +635,10 @@ void cmd_cp(int argc, char** argv) {
         int r;
         if (recursive && path_is_dir(paths[i])) r = copy_recursive(paths[i], real_dst);
         else if (path_is_dir(paths[i])) {
-            kklogf("cp: -r not specified; omitting directory '%s'\n", paths[i]);
+            klog("cp: -r not specified; omitting directory '%s'\n\n", paths[i]);
             continue;
         } else r = copy_file(paths[i], real_dst);
-        if (r != 0) kklogf("cp: cannot copy '%s'\n", paths[i]);
+        if (r != 0) klog("cp: cannot copy '%s'\n\n", paths[i]);
     }
 }
 
@@ -652,14 +649,14 @@ void cmd_mv(int argc, char** argv) {
         if (npaths < 16) paths[npaths++] = argv[i];
     }
     if (npaths < 2) {
-        kklog("Usage: mv <src>... <dst>\n");
+        klog("Usage: mv <src>... <dst>\n\n");
         return;
     }
     const char* dst = paths[npaths - 1];
     int nsrc = npaths - 1;
     int dst_is_dir = path_is_dir(dst);
     if (nsrc > 1 && !dst_is_dir) {
-        kklogf("mv: target '%s' is not a directory\n", dst);
+        klog("mv: target '%s' is not a directory\n\n", dst);
         return;
     }
     for (int i = 0; i < nsrc; i++) {
@@ -671,7 +668,7 @@ void cmd_mv(int argc, char** argv) {
         }
         int r = path_is_dir(paths[i]) ? copy_recursive(paths[i], real_dst) : copy_file(paths[i], real_dst);
         if (r != 0) {
-            kklogf("mv: cannot move '%s'\n", paths[i]);
+            klog("mv: cannot move '%s'\n\n", paths[i]);
             continue;
         }
         if (path_is_dir(paths[i])) remove_recursive(paths[i]);
@@ -681,13 +678,13 @@ void cmd_mv(int argc, char** argv) {
 
 void cmd_touch(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: touch <file>...\n");
+        klog("Usage: touch <file>...\n\n");
         return;
     }
     for (int i = 1; i < argc; i++) {
         int fd = r3_open(argv[i], O_WRONLY | O_CREAT);
         if (fd < 0) {
-            kklogf("touch: cannot touch '%s'\n", argv[i]);
+            klog("touch: cannot touch '%s'\n\n", argv[i]);
             continue;
         }
         r3_close(fd);
@@ -708,14 +705,14 @@ void cmd_cat(int argc, char** argv) {
         }
     }
     if (!npaths) {
-        kklog("Usage: cat [-n] <file>...\n");
+        klog("Usage: cat [-n] <file>...\n\n");
         return;
     }
     static uint8_t buf[4096];
     for (int p = 0; p < npaths; p++) {
         int fd = r3_open(paths[p], O_RDONLY);
         if (fd < 0) {
-            kklogf("cat: %s: cannot open\n", paths[p]);
+            klog("cat: %s: cannot open\n\n", paths[p]);
             continue;
         }
         long n;
@@ -724,11 +721,11 @@ void cmd_cat(int argc, char** argv) {
         while ((n = r3_read(fd, buf, sizeof(buf))) > 0) {
             for (long k = 0; k < n; k++) {
                 if (numbered && at_line_start) {
-                    klogf("%6d\t", line++);
+                    klog("%6d\t", line++);
                     at_line_start = 0;
                 }
                 char ch[2] = {(char)buf[k], '\0'};
-                vesa_print_string(ch);
+                klog("%s", ch);
                 if (buf[k] == '\n') at_line_start = 1;
             }
         }
@@ -787,11 +784,11 @@ void cmd_echo(int argc, char** argv) {
                     j++;
                 } else {
                     char ch[2] = {s[j], '\0'};
-                    klog(ch);
+                    klog("%s", ch);
                 }
             }
         } else {
-            klog(s);
+            klog("%s", s);
         }
         if (i + 1 < argc) klog(" ");
     }
@@ -800,7 +797,7 @@ void cmd_echo(int argc, char** argv) {
 
 void cmd_printf(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: printf <format> [args...]\n");
+        klog("Usage: printf <format> [args...]\n\n");
         return;
     }
     const char* fmt = argv[1];
@@ -813,20 +810,20 @@ void cmd_printf(int argc, char** argv) {
             klog("\t");
             i++;
         } else if (fmt[i] == '%' && fmt[i + 1] == 's') {
-            klog(argi < argc ? argv[argi++] : "");
+            klog("%s", argi < argc ? argv[argi++] : "");
             i++;
         } else if (fmt[i] == '%' && fmt[i + 1] == 'd') {
             int v = argi < argc ? atoi(argv[argi++]) : 0;
             char b[12];
             itoa(v, b, 10);
-            klog(b);
+            klog("%s", b);
             i++;
         } else if (fmt[i] == '%' && fmt[i + 1] == '%') {
-            klog("%");
+            klog("%s", "%");
             i++;
         } else {
             char ch[2] = {fmt[i], '\0'};
-            klog(ch);
+            klog("%s", ch);
         }
     }
 }
@@ -834,8 +831,8 @@ void cmd_printf(int argc, char** argv) {
 void cmd_head(int argc, char** argv) {
     if (argc == 2 && argv[1][0] == 'd' && vfs_parse_drive(argv[1]) >= 0) {
         int r = vfs_set_head(argv[1]);
-        if (r != 0) kklogf("head: %s", vfs_strerror(r));
-        else kklogf("Head drive set to %s", argv[1]);
+        if (r != 0) klog("head: %s\n", vfs_strerror(r));
+        else klog("Head drive set to %s\n", argv[1]);
         return;
     }
     int n = 10;
@@ -845,17 +842,17 @@ void cmd_head(int argc, char** argv) {
         else path = argv[i];
     }
     if (!path) {
-        kklog("Usage: head [-n N] <file>\n");
+        klog("Usage: head [-n N] <file>\n\n");
         return;
     }
     long bytes = load_file(path, text_buf, TEXT_BUF_SIZE);
     if (bytes < 0) {
-        kklogf("head: cannot open '%s'\n", path);
+        klog("head: cannot open '%s'\n\n", path);
         return;
     }
     int count = split_lines(text_buf, bytes, text_lines, TEXT_MAX_LINES);
     int limit = n < count ? n : count;
-    for (int i = 0; i < limit; i++) klogf("%s\n", text_lines[i]);
+    for (int i = 0; i < limit; i++) klog("%s\n", text_lines[i]);
 }
 
 void cmd_tail(int argc, char** argv) {
@@ -866,18 +863,18 @@ void cmd_tail(int argc, char** argv) {
         else path = argv[i];
     }
     if (!path) {
-        kklog("Usage: tail [-n N] <file>\n");
+        klog("Usage: tail [-n N] <file>\n\n");
         return;
     }
     long bytes = load_file(path, text_buf, TEXT_BUF_SIZE);
     if (bytes < 0) {
-        kklogf("tail: cannot open '%s'\n", path);
+        klog("tail: cannot open '%s'\n\n", path);
         return;
     }
     int count = split_lines(text_buf, bytes, text_lines, TEXT_MAX_LINES);
     int from = count - n;
     if (from < 0) from = 0;
-    for (int i = from; i < count; i++) klogf("%s\n", text_lines[i]);
+    for (int i = from; i < count; i++) klog("%s\n", text_lines[i]);
 }
 
 void cmd_wc(int argc, char** argv) {
@@ -893,13 +890,13 @@ void cmd_wc(int argc, char** argv) {
         } else path = argv[i];
     }
     if (!path) {
-        kklog("Usage: wc [-lwc] <file>\n");
+        klog("Usage: wc [-lwc] <file>\n\n");
         return;
     }
     if (!show_l && !show_w && !show_c) show_l = show_w = show_c = 1;
     long bytes = load_file(path, text_buf, TEXT_BUF_SIZE);
     if (bytes < 0) {
-        kklogf("wc: cannot open '%s'\n", path);
+        klog("wc: cannot open '%s'\n\n", path);
         return;
     }
     long lines = 0, words = 0;
@@ -913,10 +910,10 @@ void cmd_wc(int argc, char** argv) {
             inword = 1;
         }
     }
-    if (show_l) klogf("%d ", (int)lines);
-    if (show_w) klogf("%d ", (int)words);
-    if (show_c) klogf("%d ", (int)bytes);
-    klogf("%s\n", path);
+    if (show_l) klog("%d ", (int)lines);
+    if (show_w) klog("%d ", (int)words);
+    if (show_c) klog("%d ", (int)bytes);
+    klog("%s\n", path);
 }
 
 void cmd_grep(int argc, char** argv) {
@@ -936,20 +933,20 @@ void cmd_grep(int argc, char** argv) {
         }
     }
     if (!pattern || !path) {
-        kklog("Usage: grep [-nv] <pattern> <file>\n");
+        klog("Usage: grep [-nv] <pattern> <file>\n\n");
         return;
     }
     long bytes = load_file(path, text_buf, TEXT_BUF_SIZE);
     if (bytes < 0) {
-        kklogf("grep: cannot open '%s'\n", path);
+        klog("grep: cannot open '%s'\n\n", path);
         return;
     }
     int count = split_lines(text_buf, bytes, text_lines, TEXT_MAX_LINES);
     for (int i = 0; i < count; i++) {
         int match = strstr(text_lines[i], pattern) != 0;
         if (match != invert) {
-            if (shownum) klogf("%d:", i + 1);
-            klogf("%s\n", text_lines[i]);
+            if (shownum) klog("%d:", i + 1);
+            klog("%s\n", text_lines[i]);
         }
     }
 }
@@ -966,36 +963,36 @@ void cmd_sort(int argc, char** argv) {
         else path = argv[i];
     }
     if (!path) {
-        kklog("Usage: sort [-r] <file>\n");
+        klog("Usage: sort [-r] <file>\n\n");
         return;
     }
     long bytes = load_file(path, text_buf, TEXT_BUF_SIZE);
     if (bytes < 0) {
-        kklogf("sort: cannot open '%s'\n", path);
+        klog("sort: cannot open '%s'\n\n", path);
         return;
     }
     int count = split_lines(text_buf, bytes, text_lines, TEXT_MAX_LINES);
     qsort(text_lines, count, sizeof(char*), cmp_lines);
     if (!reverse) {
-        for (int i = 0; i < count; i++) klogf("%s\n", text_lines[i]);
+        for (int i = 0; i < count; i++) klog("%s\n", text_lines[i]);
     } else {
-        for (int i = count - 1; i >= 0; i--) klogf("%s\n", text_lines[i]);
+        for (int i = count - 1; i >= 0; i--) klog("%s\n", text_lines[i]);
     }
 }
 
 void cmd_uniq(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: uniq <file>\n");
+        klog("Usage: uniq <file>\n\n");
         return;
     }
     long bytes = load_file(argv[1], text_buf, TEXT_BUF_SIZE);
     if (bytes < 0) {
-        kklogf("uniq: cannot open '%s'\n", argv[1]);
+        klog("uniq: cannot open '%s'\n\n", argv[1]);
         return;
     }
     int count = split_lines(text_buf, bytes, text_lines, TEXT_MAX_LINES);
     for (int i = 0; i < count; i++) {
-        if (i == 0 || strcmp(text_lines[i], text_lines[i - 1]) != 0) klogf("%s\n", text_lines[i]);
+        if (i == 0 || strcmp(text_lines[i], text_lines[i - 1]) != 0) klog("%s\n", text_lines[i]);
     }
 }
 
@@ -1012,26 +1009,26 @@ void cmd_false(int argc, char** argv) {
 void cmd_whoami(int argc, char** argv) {
     (void)argc;
     (void)argv;
-    kklog("root\n");
+    klog("root\n\n");
 }
 
 void cmd_uname(int argc, char** argv) {
     (void)argc;
     (void)argv;
-    kklog("Crusader OS i686\n");
+    klog("Crusader OS i686\n\n");
 }
 
 void cmd_basename(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: basename <path>\n");
+        klog("Usage: basename <path>\n\n");
         return;
     }
-    kklogf("%s\n", base_name(argv[1]));
+    klog("%s\n\n", base_name(argv[1]));
 }
 
 void cmd_dirname(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: dirname <path>\n");
+        klog("Usage: dirname <path>\n\n");
         return;
     }
     char buf[VFS_PATH_MAX];
@@ -1039,34 +1036,34 @@ void cmd_dirname(int argc, char** argv) {
     buf[sizeof(buf) - 1] = '\0';
     char* slash = strrchr(buf, '/');
     if (!slash) {
-        kklog(".\n");
+        klog(".\n\n");
         return;
     }
     if (slash == buf) {
-        kklog("/\n");
+        klog("/\n\n");
         return;
     }
     *slash = '\0';
-    kklogf("%s\n", buf);
+    klog("%s\n\n", buf);
 }
 
 void cmd_which(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: which <command>\n");
+        klog("Usage: which <command>\n\n");
         return;
     }
     for (int i = 0; i < command_count; i++) {
         if (strcmp(commands[i].name, argv[1]) == 0) {
-            kklogf("%s\n", argv[1]);
+            klog("%s\n\n", argv[1]);
             return;
         }
     }
-    kklogf("which: %s: not found\n", argv[1]);
+    klog("which: %s: not found\n\n", argv[1]);
 }
 
 void cmd_read(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: read <filename>");
+        klog("Usage: read <filename>\n");
         return;
     }
     read_file(argv[1]);
@@ -1074,19 +1071,19 @@ void cmd_read(int argc, char** argv) {
 
 void cmd_wr(int argc, char** argv) {
     if (argc < 3) {
-        kklog("Usage: wr <filename> <data>");
+        klog("Usage: wr <filename> <data>\n");
         return;
     }
     int fd = r3_open(argv[1], O_WRONLY | O_CREAT | O_TRUNC);
     if (fd < 0) {
-        kklogf("write: %s", vfs_strerror(fd));
+        klog("write: %s\n", vfs_strerror(fd));
         return;
     }
     long len = (long)strlen(argv[2]);
     long r = len ? r3_write(fd, argv[2], (uint32_t)len) : 0;
     r3_close(fd);
-    if (r < 0) kklogf("write: %s", vfs_strerror((int)r));
-    else kklog("write successful");
+    if (r < 0) klog("write: %s\n", vfs_strerror((int)r));
+    else klog("write successful\n");
 }
 
 #define BMP_MAX_ROW_BYTES 8192
@@ -1105,14 +1102,14 @@ static int bmp_parse_header(uint8_t* hdr, uint32_t* data_off, int32_t* width, in
 static void showimage_file(const char* path) {
     int fd = r3_open(path, O_RDONLY);
     if (fd < 0) {
-        kklogf("showimage: %s", vfs_strerror(fd));
+        klog("showimage: %s\n", vfs_strerror(fd));
         return;
     }
     uint8_t hdr[54];
     r3_lseek(fd, 0, SEEK_SET);
     if (r3_read(fd, hdr, sizeof(hdr)) < (long)sizeof(hdr)) {
         r3_close(fd);
-        klog_status("ERROR COULD NOT READ BMP HEADER", 0xFF0000);
+        klog("sysmsg: ERROR COULD NOT READ BMP HEADER\n", 0xFF0000);
         return;
     }
     uint32_t data_off, comp;
@@ -1121,16 +1118,16 @@ static void showimage_file(const char* path) {
     int rc = bmp_parse_header(hdr, &data_off, &width, &height, &bpp, &comp);
     if (rc == -1) {
         r3_close(fd);
-        klog_status("NOT A VALID BMP FILE", 0xFF0000);
+        klog("sysmsg: NOT A VALID BMP FILE\n", 0xFF0000);
         return;
     } else if (rc == -2) {
         r3_close(fd);
-        klog_status("UNSUPPORTED BMP FORMAT", 0xFF0000);
+        klog("sysmsg: UNSUPPORTED BMP FORMAT\n", 0xFF0000);
         return;
     }
     if (width <= 0 || height == 0) {
         r3_close(fd);
-        klog_status("INVALID BMP DIMENSIONS", 0xFF0000);
+        klog("sysmsg: INVALID BMP DIMENSIONS\n", 0xFF0000);
         return;
     }
     int top_down = height < 0;
@@ -1139,7 +1136,7 @@ static void showimage_file(const char* path) {
     static uint8_t row[BMP_MAX_ROW_BYTES];
     if (row_size > sizeof(row)) {
         r3_close(fd);
-        klog_status("BMP TOO WIDE", 0xFF0000);
+        klog("sysmsg: BMP TOO WIDE\n", 0xFF0000);
         return;
     }
     int origin_x = c_x;
@@ -1163,7 +1160,7 @@ static void showimage_file(const char* path) {
 
 void cmd_showimage(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: showimage <filename>");
+        klog("Usage: showimage <filename>\n");
         return;
     }
     showimage_file(argv[1]);
@@ -1171,7 +1168,7 @@ void cmd_showimage(int argc, char** argv) {
 
 void cmd_open(int argc, char** argv) {
     if (argc < 2) {
-        kklogf("usage: open <file>\n");
+        klog("usage: open <file>\n\n");
         return;
     }
     char* filename = argv[1];
@@ -1187,44 +1184,44 @@ void cmd_open(int argc, char** argv) {
             cmd_exec(argc, argv);
         }
         else {
-            klog_status("UNKNOWN EXTENSION", 0xFF0000);
+            klog("sysmsg: UNKNOWN EXTENSION\n", 0xFF0000);
         }
     } else {
-        klog_status("NO EXTENSION", 0xFF0000);
+        klog("sysmsg: NO EXTENSION\n", 0xFF0000);
     }
 }
 
 void cmd_exec(int argc, char** argv) {
     if (argc < 2) {
-        kklogf("usage: exec <file.elf>\n");
+        klog("usage: exec <file.elf>\n\n");
         return;
     }
     int r = elf_exec_argv(argv[1], &argv[1], argc - 1, 1);
     if (r != ELF_OK) {
-        klogf_color("exec: %s: %s\n", 0xFF0000, argv[1], elf_strerror(r));
+        klog("exec: %s: %s\n", argv[1], elf_strerror(r), 0xFF0000);
     }
 }
 
 void cmd_export(int argc, char** argv) {
     if (argc < 2) {
-        kklogf("usage: export KEY=VALUE\n");
+        klog("usage: export KEY=VALUE\n\n");
         return;
     }
     char* eq = strchr(argv[1], '=');
     if (!eq) {
-        kklogf("usage: export KEY=VALUE\n");
+        klog("usage: export KEY=VALUE\n\n");
         return;
     }
     *eq = 0;
     if (env_set(argv[1], eq + 1) != 0) {
-        klogf_color("export: failed to set %s\n", 0xFF0000, argv[1]);
+        klog("export: failed to set %s\n", argv[1], 0xFF0000);
     }
     *eq = '=';
 }
 
 void cmd_unset(int argc, char** argv) {
     if (argc < 2) {
-        kklogf("usage: unset KEY\n");
+        klog("usage: unset KEY\n\n");
         return;
     }
     env_unset(argv[1]);
@@ -1235,7 +1232,7 @@ void cmd_printenv(int argc, char** argv) {
     (void)argv;
     int n = env_count();
     for (int i = 0; i < n; i++) {
-        kklogf("%s\n", env_entry(i));
+        klog("%s\n\n", env_entry(i));
     }
 }
 
@@ -1243,7 +1240,7 @@ uint8_t timezone = 0;
 
 void cmd_set_timezone(int argc, char** argv) {
     if (argc < 2) {
-        kklog("Usage: sett <0-12>\n");
+        klog("Usage: sett <0-12>\n\n");
         return;
     }
     int val = atoi(argv[1]);

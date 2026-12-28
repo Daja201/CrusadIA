@@ -128,7 +128,7 @@ void fault_handler(registers_t *regs) {
             asm volatile("mov %%cr2, %0" : "=r"(cr2));
             c_x = 0;
             c_y = 0;
-            klogf_color("EXCEPTION: %d | EIP: 0x%x | ERR: 0x%x \n", 0x00FF00, regs->int_no, regs->eip, regs->err_code);
+            klog("EXCEPTION: %d | EIP: 0x%x | ERR: 0x%x \n", regs->int_no, regs->eip, regs->err_code, 0x00FF00);
             if (regs->int_no == 14) {
                 uint32_t pd_index = cr2 >> 22;
                 uint32_t pt_index = (cr2 >> 12) & 0x03FF;
@@ -148,13 +148,10 @@ void fault_handler(registers_t *regs) {
                     global_pte = global_table[pt_index];
                 }
 
-                klogf_color("PF DEBUG: pd_index 0x%x pt_index 0x%x\n", 0xFFFF00, pd_index, pt_index);
-                klogf_color("PF DEBUG: task.pd[pd_index]=0x%x task.pt[pt_index]=0x%x\n", 0xFFFF00,
-                            live_pde, live_pte);
-                klogf_color("PF DEBUG: global.pd[pd_index]=0x%x global.pt[pt_index]=0x%x\n", 0xFFFF00,
-                            global_pde, global_pte);
-                klogf_color("PF DEBUG: task.page_directory=0x%x global page_directory=0x%x\n", 0xFFFF00,
-                            (uint32_t)live_dir, (uint32_t)page_directory);
+                klog("PF DEBUG: pd_index 0x%x pt_index 0x%x\n", pd_index, pt_index, 0xFFFF00);
+                klog("PF DEBUG: task.pd[pd_index]=0x%x task.pt[pt_index]=0x%x\n", live_pde, live_pte, 0xFFFF00);
+                klog("PF DEBUG: global.pd[pd_index]=0x%x global.pt[pt_index]=0x%x\n", global_pde, global_pte, 0xFFFF00);
+                klog("PF DEBUG: task.page_directory=0x%x global page_directory=0x%x\n", (uint32_t)live_dir, (uint32_t)page_directory, 0xFFFF00);
             }
 
             extern void vesa_swap(void);
@@ -182,7 +179,7 @@ void fault_handler(registers_t *regs) {
             uint32_t *fb = (uint32_t *)boot_fb_addr;
             c_x = 0;
             c_y = 0;
-            klogf_color("EXCEPTION: %d | EIP: 0x%x | ERR: 0x%x | CR2: 0x%x\n", 0x00FF00, regs->int_no, regs->eip, regs->err_code, cr2_dump);
+            klog("EXCEPTION: %d | EIP: 0x%x | ERR: 0x%x | CR2: 0x%x\n", regs->int_no, regs->eip, regs->err_code, cr2_dump, 0x00FF00);
             extern void vesa_swap(void);
             vesa_swap();
 

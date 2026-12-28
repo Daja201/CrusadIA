@@ -31,7 +31,7 @@ void parse_multiboot(uint32_t mb_magic, uint32_t mb_info) {
         uint32_t mmap_length = *(uint32_t*)(mb_bytes + 44);
         uint32_t mmap_addr   = *(uint32_t*)(mb_bytes + 48);
 
-        klogf("Memory map detected: addr=0x%x, len=%d\n", mmap_addr, mmap_length);
+        klog("Memory map detected: addr=0x%x, len=%d\n", mmap_addr, mmap_length);
 
         uint32_t current_addr = mmap_addr;
         while (current_addr < mmap_addr + mmap_length) {
@@ -41,13 +41,13 @@ void parse_multiboot(uint32_t mb_magic, uint32_t mb_info) {
             uint32_t type     = *(uint32_t*)(current_addr + 20);
 
             if (type == 1) {
-                klogf("  Free RAM: base=0x%x, size=%d bytes\n", base_low, len_low);
+                klog("  Free RAM: base=0x%x, size=%d bytes\n", base_low, len_low);
                 pmm_init_region(base_low, len_low);
                 uint32_t region_end = base_low + len_low;
                 if (region_end < base_low) region_end = 0xFFFFFFFFu;
                 if (region_end > boot_ram_top_below_4g) boot_ram_top_below_4g = region_end;
             } else {
-                klogf("  Reserved: base=0x%x, size=%d bytes\n", base_low, len_low);
+                klog("  Reserved: base=0x%x, size=%d bytes\n", base_low, len_low);
             }
             
             current_addr += size + 4;
