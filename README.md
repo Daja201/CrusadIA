@@ -3,10 +3,10 @@
 # Crusader OS
 Open source operating system. Build for x86 processors. Build on Crusader-OS-v03 which was build on Crusader-OS-v02.... Made for highschool competition.
 ## Introduction
-This operating system is build by an IT high school student. First version of this operating system started as my first C project ever so you shouldn't expect much, even thought later it did grow up to something i thought i'd never achieve in this area. Please note that I AM NOT responsible for any harm my OS does to your hardware if you are (excuse my dictionary) dumb enough to trey to boot it on hardware. I did that and yeah, it can work but I highly recommend using a virtual machine.
+This operating system is build by an IT high school student. First version of this operating system started as my first C project ever so you shouldn't expect much, even thought later it did grow up to something i thought i'd never achieve in this area. Please note that I AM NOT responsible for any harm my OS does to your hardware. I did most of the testing on qemu. Althought I also run it on my HP mini 210.
 
 ## How to compile and run
-Use **make a** to compile, you'll need to install all tools like gcc etc.
+Use **make a** to compile and run, you'll need to install all tools like gcc etc.
 
 ## Mentions
 <ul>
@@ -21,7 +21,7 @@ Use **make a** to compile, you'll need to install all tools like gcc etc.
 
 ## Architecture
 A long time ago in a galaxy far, far away...
-I use GRUB 2 Multiboot 1 standart for whom loader.s provides settings and then runs kmain() in kernel.c. Since GRUB automatically puts me to CPU protected mode, I just need to create my own global descriptor table (using GRUB's default isn't reasonable)
+I use GRUB 2 Multiboot 1 standart for whom loader.s provides settings and then runs kmain() in kernel.c. Since GRUB automatically puts me to CPU protected mode, I just needed to create my own global descriptor table (using GRUB's default isn't reasonable). [gdt.c].
 
 
 
