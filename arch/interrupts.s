@@ -122,7 +122,7 @@ isr32:               ;multitasking, new task every interrupt 32
     iret
 
 global isr128
-isr128:            ;basically linuxes 0x80
+isr128:            ;basically linuxes 0x80, interrupt for ring3 programs to call ring0 func
     cli
     push byte 0
     push byte 128

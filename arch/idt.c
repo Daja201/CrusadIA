@@ -35,7 +35,7 @@ void idt_set_gate(uint8_t num, uint32_t base, uint16_t sel, uint8_t flags) {
     idt[num].base_high = (base >> 16) & 0xFFFF;
     idt[num].sel = sel;
     idt[num].always0 = 0;
-    idt[num].flags = flags | 0x60;
+    idt[num].flags = flags;
 }
 
 void init_idt() {
@@ -90,7 +90,7 @@ void init_idt() {
     idt_set_gate(45, (uint32_t)isr45, 0x10, 0x8E);
     idt_set_gate(46, (uint32_t)isr46, 0x10, 0x8E);
     idt_set_gate(47, (uint32_t)isr47, 0x10, 0x8E);
-    idt_set_gate(128, (uint32_t)isr128, 0x10, 0x8E);
+    idt_set_gate(128, (uint32_t)isr128, 0x10, 0xEE);
     outb(0x20, 0x11);
     outb(0xA0, 0x11);
     outb(0x21, 0x20);
