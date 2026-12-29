@@ -1,8 +1,10 @@
+//REPLACES GRUBS GDT WITH MINE
+
 #include "gdt.h"
 #include "string.h"
 #include "klog.h"
 
-#define GDT_ENTRIES 7
+#define GDT_ENTRIES 7 //array of those 7 entries
 #define IO_BITMAP_SIZE 8193
 
 typedef struct {

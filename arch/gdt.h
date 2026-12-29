@@ -2,19 +2,19 @@
 #define GDT_H
 #include <stdint.h>
 
-#define GDT_NULL_SEL        0x00
-#define GDT_KERNEL_CODE_SEL 0x10
+#define GDT_NULL_SEL        0x00  //req by x86
+#define GDT_KERNEL_CODE_SEL 0x10  //ring0
 #define GDT_KERNEL_DATA_SEL 0x18
-#define GDT_USER_CODE_SEL   (0x20 | 3)
-#define GDT_USER_DATA_SEL   (0x28 | 3)
-#define GDT_TSS_SEL         0x30
+#define GDT_USER_CODE_SEL   (0x20 | 3) //ring3
+#define GDT_USER_DATA_SEL   (0x28 | 3) 
+#define GDT_TSS_SEL         0x30 
 
 #define KERNEL_CS GDT_KERNEL_CODE_SEL
 #define KERNEL_DS GDT_KERNEL_DATA_SEL
 #define USER_CS   GDT_USER_CODE_SEL
 #define USER_DS   GDT_USER_DATA_SEL
 
-struct gdt_entry_struct {
+struct gdt_entry_struct {  //cpu expects this struct
     uint16_t limit_low;
     uint16_t base_low;
     uint8_t  base_middle;
@@ -24,13 +24,13 @@ struct gdt_entry_struct {
 } __attribute__((packed));
 typedef struct gdt_entry_struct gdt_entry_t;
 
-struct gdt_ptr_struct {
+struct gdt_ptr_struct { //format expected by lGDT
     uint16_t limit;
     uint32_t base;
 } __attribute__((packed));
 typedef struct gdt_ptr_struct gdt_ptr_t;
 
-struct tss_entry_struct {
+struct tss_entry_struct { //structure of task (task.state.segment)
     uint32_t prev_tss;
     uint32_t esp0;
     uint32_t ss0;

@@ -4,20 +4,20 @@ extern fault_handler
 extern schedule_handler
 extern syscall_dispatch
 
-%macro ISR_NOERRCODE 1
+%macro ISR_NOERRCODE 1                      
   global isr%1
   isr%1:
-    cli
-    push byte 0
-    push byte %1
-    jmp isr_common_stub
+    cli                                         ;disable interrupts
+    push byte 0                                 ;pushes dummy error code
+    push byte %1                                ;pushes interrupt number
+    jmp isr_common_stub                          
 %endmacro
 
 %macro ISR_ERRCODE 1
   global isr%1
   isr%1:
     cli
-    push byte %1
+    push byte %1                                ;same but no dummy, error isnt 0 but interrupt num
     jmp isr_common_stub
 %endmacro
 
