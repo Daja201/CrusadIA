@@ -13,7 +13,7 @@
 #include "gdt.h"
 #include "task.h"
 #include "io.h"
-#include "serial.h"
+
 #include "ps2.h"
 #include "ahci.h"
 #include "env.h"
@@ -97,7 +97,6 @@ void kmain(unsigned long mb_magic, unsigned long mb_info) {
     cmd_time(1, argv);
     klog("\n");
     vesa_swap();
-    init_serial();
     terminal_show_prompt();
     asm volatile("sti");
     while (1) {

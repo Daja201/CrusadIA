@@ -14,5 +14,8 @@ My friends L.M.<3 with her crazy ideas and D.C. with his support.
 ## How to compile and run
 Use **make a** to compile, you'll need to install all tools like gcc etc.
 
-## How does it work?
-Well, i really don't know. 
+## How to build
+
+## Architecture
+A long time ago in a galaxy far, far away...
+I use GRUB 2 Multiboot 1 standart for whom laoder.s provides settings and then runs kmain() in kernel.c. 

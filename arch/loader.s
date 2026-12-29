@@ -1,17 +1,12 @@
-bits 32
-global loader
-extern kmain
-
-MAGIC_NUMBER      equ 0x1BADB002
-FLAGS             equ (1<<0) | (1<<1) | (1<<2)
-CHECKSUM          equ -(MAGIC_NUMBER + FLAGS)
-KERNEL_STACK_SIZE equ 65536
-
-section .multiboot
+bits 32                                                 ;32bit mode
+global loader                                           ;visibility for linker
+extern kmain                                            ;there is somewhere kmain function (kernel.c)
+                                                            
+section .multiboot                                      ;SETS DATA FOR GRUB CONF
     align 4
-    dd MAGIC_NUMBER
-    dd FLAGS
-    dd CHECKSUM    
+    dd 0x1BADB002                                       ;req by GRUB 2 Multiboot 1
+    dd (1<<0) | (1<<1) | (1<<2)                         ;requests page alignment, basic mem info an vid mode > ..111
+    dd -(0x1BADB002 + ((1<<0) | (1<<1) | (1<<2)))       ;makes sum of those 3 == 0, GRUB req
     dd 0
     dd 0
     dd 0
@@ -22,26 +17,26 @@ section .multiboot
     dd 1080
     dd 32
 
-section .bss
+section .bss                                            ;RESERVES MEMORY FOR KERNELS STACK
     align 16
 
 kernel_stack:
-    resb KERNEL_STACK_SIZE
+    resb 65536                                          ;reserves 64KiB stack for kernel exec
 
 section .text
     align 4
 
-loader:
-    lea esp, [kernel_stack + KERNEL_STACK_SIZE]
+loader:                                                     
+    lea esp, [kernel_stack + 65536]                     ;switches to stack
     mov ebp, esp
-    push ebx
-    push eax
-    call kmain
-    add esp, 8
+    push ebx                                            ;address of mb_info
+    push eax                                            ;0x2BADB002
+    call kmain                                          ;passes to kmain() in kernel.c
+    add esp, 8                                          ;cleans up esp
 
-.hang:
-    cli
-    hlt
-    jmp .hang
+.hang:                                                      ;kills cpu if kmain comes back reference :D
+    cli                                                 ;disables interrupts
+    hlt                                                 ;pauses processor
+    jmp .hang                                           ;repeats poor boy
 
-section .note.GNU-stack
+section .note.GNU-stack                                 ;marks for linker that it doesnt need exec stack

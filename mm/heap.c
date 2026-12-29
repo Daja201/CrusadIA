@@ -2,22 +2,7 @@
 #include "pmm.h"
 #include "string.h"
 #include "task.h"
-#include "serial.h"
 
-#ifndef CRUSADIA_SERIAL_DEBUG
-#define CRUSADIA_SERIAL_DEBUG 0
-#endif
-#if CRUSADIA_SERIAL_DEBUG
-static void dbgw(const char *s) { while (*s) write_serial(*s++); }
-static void dbgwx(unsigned int v) {
-    const char *h = "0123456789ABCDEF";
-    write_serial('0'); write_serial('x');
-    for (int i = 28; i >= 0; i -= 4) write_serial(h[(v >> i) & 0xF]);
-}
-#else
-static inline void dbgw(const char *s) { (void)s; }
-static inline void dbgwx(unsigned int v) { (void)v; }
-#endif
 
 #define HEAP_MAGIC 0x5A4C534A
 #define ALIGN 8
@@ -63,9 +48,7 @@ static block_header_t* grow_heap(heap_arena_t* arena, size_t min_size, int owner
     if (needed > SIZE_MAX_LOCAL - (PMM_BLOCK_SIZE - 1)) return 0;
     size_t pages_needed = (needed + PMM_BLOCK_SIZE - 1) / PMM_BLOCK_SIZE;
 
-    dbgw("grow_heap calling pmm_alloc_block\n");
     void* first = pmm_alloc_block();
-    dbgw("grow_heap pmm_alloc_block -> "); dbgwx((unsigned int)(unsigned long)first); dbgw("\n");
     if (!first) return 0;
     if (owner_slot >= 0) {
         uint32_t f = (uint32_t)first;
@@ -107,40 +90,24 @@ static block_header_t* grow_heap(heap_arena_t* arena, size_t min_size, int owner
 }
 
 static void split_block(heap_arena_t* arena, block_header_t* block, size_t size) {
-    dbgw("split_block enter block="); dbgwx((unsigned int)(unsigned long)block);
-    dbgw(" magic="); dbgwx((unsigned int)block->magic);
-    dbgw(" block->size="); dbgwx((unsigned int)block->size);
-    dbgw(" size="); dbgwx((unsigned int)size); dbgw("\n");
-
-    if (size > block->size) { dbgw("split_block too-small return\n"); return; }
-    if (block->size - size < HEADER_SIZE + ALIGN) { dbgw("split_block no-room return\n"); return; }
+    if (size > block->size) return;
+    if (block->size - size < HEADER_SIZE + ALIGN) return;
 
     block_header_t* new_block = (block_header_t*)((uint8_t*)block + HEADER_SIZE + size);
-    dbgw("split_block new_block="); dbgwx((unsigned int)(unsigned long)new_block); dbgw("\n");
     new_block->magic = HEAP_MAGIC;
-    dbgw("split_block wrote magic\n");
     new_block->size = block->size - size - HEADER_SIZE;
-    dbgw("split_block wrote size\n");
     new_block->free = 1;
-    dbgw("split_block wrote free\n");
     new_block->next = block->next;
-    dbgw("split_block wrote next, block->next="); dbgwx((unsigned int)(unsigned long)block->next); dbgw("\n");
     new_block->prev = block;
-    dbgw("split_block wrote prev\n");
 
     if (block->next) {
-        dbgw("split_block writing block->next->prev\n");
         block->next->prev = new_block;
-        dbgw("split_block wrote block->next->prev\n");
     } else {
         arena->tail = new_block;
-        dbgw("split_block wrote arena->tail\n");
     }
 
     block->next = new_block;
-    dbgw("split_block wrote block->next = new_block\n");
     block->size = size;
-    dbgw("split_block done\n");
 }
 
 static void coalesce(heap_arena_t* arena, block_header_t* block) {
@@ -173,15 +140,13 @@ void* heap_arena_alloc(heap_arena_t* arena, size_t size, int owner_slot) {
     if (size > SIZE_MAX_LOCAL - (ALIGN - 1)) return 0;
     size = ALIGN_UP(size);
 
-    dbgw("heap_arena_alloc enter size="); dbgwx((unsigned int)size); dbgw("\n");
     uint32_t fl = irq_save();
 
     block_header_t* cur = arena->head;
     int steps = 0;
     while (cur) {
-        if (++steps > 1000000) { dbgw("heap_arena_alloc LIST LOOP STUCK at "); dbgwx((unsigned int)(unsigned long)cur); dbgw("\n"); irq_restore(fl); return 0; }
+        if (++steps > 1000000) { irq_restore(fl); return 0; }
         if (cur->free && cur->size >= size) {
-            dbgw("heap_arena_alloc reusing block "); dbgwx((unsigned int)(unsigned long)cur); dbgw("\n");
             split_block(arena, cur, size);
             cur->free = 0;
             irq_restore(fl);
@@ -190,16 +155,13 @@ void* heap_arena_alloc(heap_arena_t* arena, size_t size, int owner_slot) {
         cur = cur->next;
     }
 
-    dbgw("heap_arena_alloc calling grow_heap\n");
     block_header_t* fresh = grow_heap(arena, size, owner_slot);
-    dbgw("heap_arena_alloc grow_heap -> "); dbgwx((unsigned int)(unsigned long)fresh); dbgw("\n");
     if (!fresh) { irq_restore(fl); return 0; }
     if (fresh->size < size) { irq_restore(fl); return 0; }
 
     split_block(arena, fresh, size);
     fresh->free = 0;
     irq_restore(fl);
-    dbgw("heap_arena_alloc done -> "); dbgwx((unsigned int)(unsigned long)fresh); dbgw("\n");
     return (void*)((uint8_t*)fresh + HEADER_SIZE);
 }
 

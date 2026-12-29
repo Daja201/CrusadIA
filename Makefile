@@ -72,7 +72,7 @@ run:
 		-device ide-hd,drive=drive0,bus=ahci0.0 \
 		-drive file=disk2.img,format=raw,if=none,id=drive1 \
 		-device ide-hd,drive=drive1,bus=ahci0.1 \
-		-m 8G -vga std -serial stdio $(QEMU_ACCEL) \
+		-m 8G -vga std $(QEMU_ACCEL) \
 		$(QEMU_DISPLAY) \
 		-d int,cpu_reset,guest_errors,unimp -D /tmp/qemu-debug.log
 		
