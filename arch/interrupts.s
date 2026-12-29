@@ -17,11 +17,11 @@ extern syscall_dispatch
   global isr%1
   isr%1:
     cli
-    push byte %1                                ;same but no dummy, error isnt 0 but interrupt num
+    push byte %1                                ;same but no dummy, ISR_ERRCODE interrupts provide error number before
     jmp isr_common_stub
 %endmacro
 
-ISR_NOERRCODE 0
+ISR_NOERRCODE 0    ;cpu exceptions
 ISR_NOERRCODE 1
 ISR_NOERRCODE 2
 ISR_NOERRCODE 3
@@ -54,8 +54,8 @@ ISR_NOERRCODE 29
 ISR_ERRCODE   30
 ISR_NOERRCODE 31
 ;
-;ISR_NOERRCODE 32
-ISR_NOERRCODE 33
+;ISR_NOERRCODE 32   ;dedicated below, timer
+ISR_NOERRCODE 33    ;other PIC
 ISR_NOERRCODE 34
 ISR_NOERRCODE 35
 ISR_NOERRCODE 36
@@ -71,31 +71,30 @@ ISR_NOERRCODE 45
 ISR_NOERRCODE 46
 ISR_NOERRCODE 47
 
-isr_common_stub:
-    pusha
+isr_common_stub:    
+    pusha             ;save cpu state
     push ds
     push es
     push fs
     push gs
-    mov ax, 0x18
+    mov ax, 0x18      ;load GDT_KERNEL_DATA_SEL from gdt.h
     mov ds, ax
     mov es, ax
     mov fs, ax
     mov gs, ax
-    push esp
+    push esp          ;pass pointer to fault_handler() in idt.c
     call fault_handler
     add esp, 4
-    pop gs
+    pop gs            ;clean, take back from stack and follow on
     pop fs
     pop es
     pop ds
     popa
     add esp, 8
-    ;sti
-    iret
+    iret             ;return but from interrupt
 
-global isr32
-isr32:
+global isr32                
+isr32:               ;multitasking, new task every interrupt 32
     cli
     push byte 0 
     push byte 32 
@@ -123,7 +122,7 @@ isr32:
     iret
 
 global isr128
-isr128:
+isr128:            ;basically linuxes 0x80
     cli
     push byte 0
     push byte 128
@@ -147,7 +146,6 @@ isr128:
     pop ds
     popa
     add esp, 8
-    sti
     iret
 
 section .note.GNU-stack
