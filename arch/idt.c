@@ -16,6 +16,7 @@ volatile uint32_t system_ticks = 0;
 idt_entry_t idt[256];
 idt_ptr_t idt_ptr;
 
+//interrupts.s
 extern void isr0(); extern void isr1(); extern void isr2(); extern void isr3();
 extern void isr4(); extern void isr5(); extern void isr6(); extern void isr7();
 extern void isr8(); extern void isr9(); extern void isr10(); extern void isr11();
@@ -30,6 +31,7 @@ extern void isr40(); extern void isr41(); extern void isr42(); extern void isr43
 extern void isr44(); extern void isr45(); extern void isr46(); extern void isr47();
 extern void isr128();
 
+//fills idt entry
 void idt_set_gate(uint8_t num, uint32_t base, uint16_t sel, uint8_t flags) {
     idt[num].base_low = base & 0xFFFF;
     idt[num].base_high = (base >> 16) & 0xFFFF;
@@ -38,6 +40,7 @@ void idt_set_gate(uint8_t num, uint32_t base, uint16_t sel, uint8_t flags) {
     idt[num].flags = flags;
 }
 
+//whole init :D
 void init_idt() {
     idt_ptr.limit = sizeof(idt_entry_t) * 256 - 1;
     idt_ptr.base = (uint32_t)&idt;
@@ -101,12 +104,13 @@ void init_idt() {
     outb(0xA1, 0x01 & ~0x10);
     outb(0x21, 0x0);
     outb(0xA1, 0x0);
-    asm volatile("lidt %0" : : "m"(idt_ptr));
+    asm volatile("lidt %0" : : "m"(idt_ptr)); //start it
 }
 
 extern task_t tasks[];
 extern int current_task;
 
+//
 void fault_handler(registers_t *regs) {
     if (regs->int_no >= 32 && regs->int_no <= 47) {
         if (regs->int_no >= 40) outb(0xA0, 0x20);
@@ -171,6 +175,8 @@ void fault_handler(registers_t *regs) {
             uint32_t screen_height = Hheight();
             uint32_t stride = Wpitch() / 4;
             if (stride == 0) stride = screen_width;
+
+            //graphical -_-
 
             int ref_w = 1280;
             int ref_h = 720;

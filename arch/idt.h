@@ -10,7 +10,6 @@ struct idt_entry_struct {
 } __attribute__((packed));
 
 typedef struct idt_entry_struct idt_entry_t;
-typedef struct idt_entry_struct idt_entry_t;
 struct idt_ptr_struct {
     uint16_t limit;  
     uint32_t base;   

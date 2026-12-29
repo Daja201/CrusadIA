@@ -1,10 +1,12 @@
+// TWO LEVEL PAGING
+
 #include "string.h"
 #include "pmm.h"
 #include "vesa.h"
 #include "paging.h"
 #include "klog.h"
 
-uint32_t* page_directory = (uint32_t *)0x10000;
+uint32_t* page_directory = (uint32_t *)0x10000; //point to physical memory address of page directory (no shit)
 
 #define PAT_MSR 0x277
 #define FB_FLAGS_WC 0x0B
@@ -12,13 +14,13 @@ uint32_t* page_directory = (uint32_t *)0x10000;
 
 static int pat_wc_ready = 0;
 
-static int cpu_has_pat(void) {
+static int cpu_has_pat(void) {  //cpuid page address table check
     uint32_t eax, ebx, ecx, edx;
     asm volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(1));
     return (edx >> 16) & 1;
 }
 
-static void pat_setup_wc(void) {
+static void pat_setup_wc(void) { //write combining = functionality to improve performance of mem accessing
     if (!cpu_has_pat()) {
         klog("paging: CPU has no PAT support, framebuffer will use default caching\n", 0xFFFF00);
         pat_wc_ready = 0;
@@ -39,21 +41,21 @@ static void pat_setup_wc(void) {
     pat_wc_ready = 1;
 }
 
-static uint64_t rdtsc_now(void) {
+static uint64_t rdtsc_now(void) { //read timestamp
     uint32_t lo, hi;
     asm volatile("rdtsc" : "=a"(lo), "=d"(hi));
     return ((uint64_t)hi << 32) | lo;
 }
 
-static uint64_t benchmark_fill(uint32_t phys_addr, uint32_t size) {
+static uint64_t benchmark_fill(uint32_t phys_addr, uint32_t size) { //benchmark for testing if WC is appropriate
     volatile uint8_t* p = (volatile uint8_t*)(uintptr_t)phys_addr;
     uint64_t start = rdtsc_now();
-    memset((void*)p, 0xAA, size);
+    memset((void*)p, 0xAA, size); //by writing this flag all accross framebuffer
     uint64_t end = rdtsc_now();
     return end - start;
 }
 
-static uint32_t pick_fb_flags(uint32_t fb_phys_addr, uint32_t fb_size) {
+static uint32_t pick_fb_flags(uint32_t fb_phys_addr, uint32_t fb_size) { //fallback to caching if PAT unavailable
     if (!pat_wc_ready) {
         klog("paging: no PAT, framebuffer uses fallback caching\n", 0xFFFF00);
         return FB_FLAGS_FALLBACK;
@@ -93,7 +95,7 @@ static uint32_t pick_fb_flags(uint32_t fb_phys_addr, uint32_t fb_size) {
     return FB_FLAGS_FALLBACK;
 }
 
-static void protect_table_frame(uint32_t phys) {
+static void protect_table_frame(uint32_t phys) { //converts phys addr to index of virtual place
     uint32_t pd_index = phys >> 22;
     uint32_t pt_index = (phys >> 12) & 0x03FF;
     if ((page_directory[pd_index] & 0x01) == 0) {
