@@ -26,7 +26,6 @@ sudo apt install build-essential gcc-multilib nasm grub-common grub-pc-bin xorri
 
 ## Architecture
 A long time ago in a galaxy far, far away... I will try to simplify the whole boot and run process here, it may not really be updated tho so please use your own thinking when building on top of this project.<br>
-I use GRUB 2 Multiboot 1 standart for whom [loader.s] provides settings and then runs kmain() in [kernel.c]. Since GRUB automatically puts me to CPU protected mode, I just needed to create my own global descriptor table (using GRUB's default isn't reasonable) [gdt.c]. I handle system interrupts in [interrupts.s] and [idt.c]. Timer driven interrupt 32 also switches multitasking. For my memory management, I've written 2 level [paging.c] (up to standart 4gb mem). [pmm.c] takes up the physical memory allocation in 4KiB blocks.
-
+I use GRUB 2 Multiboot 1 standart for whom [loader.s] provides settings and then runs kmain() in [kernel.c]. Since GRUB automatically puts me to CPU protected mode, I just needed to create my own global descriptor table (using GRUB's default isn't reasonable) [gdt.c]. I handle system interrupts in [interrupts.s] and [idt.c]. Timer driven interrupt 32 also switches multitasking. For my memory management, I've written 2 level [paging.c] (page tables and directories, up to standart 4gb mem). [pmm.c] takes up the physical memory allocation in 4KiB blocks. 
 
 SOC ADD COMPARISION OF SPEED ME VS 1ST LINUX KERNEL
