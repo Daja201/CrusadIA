@@ -121,6 +121,7 @@ void map_page_dir(uint32_t* dir, uint32_t phys, uint32_t virt, uint32_t flags) {
         protect_table_frame((uint32_t)new_table);
         dir[pd_index] = ((uint32_t)new_table) | (flags & 0x07) | 0x01;
     }
+    dir[pd_index] |= flags & 0x06; //tags 4MB block as ring3 if task ring3 to allow ring3 tasks write ther
     uint32_t* page_table = (uint32_t*)(dir[pd_index] & ~0xFFF);
     page_table[pt_index] = (phys & ~0xFFF) | flags;
 }
@@ -148,9 +149,7 @@ void unmap_page_dir(uint32_t* dir, uint32_t virt) { //removes virtual address fr
     }
     nt[pt_index] = 0;
     dir[pd_index] = ((uint32_t)new_table) | (dir[pd_index] & 0xFFF);
-    if (dir == page_directory) {
-        asm volatile("invlpg (%0)" :: "r"(virt) : "memory");
-    }
+    asm volatile("invlpg (%0)" :: "r"(virt) : "memory"); //drop old mapping of block to rescan next use
 }
 
 uint32_t* clone_kernel_page_directory(void) { //creates directory, used for every new task to have its own heap/stack
@@ -186,9 +185,9 @@ void init_paging(uint32_t fb_phys_addr, uint32_t fb_width, uint32_t fb_height, u
         map_page(fb_phys_addr + i, fb_phys_addr + i, fb_flags);
     }
 
-    klog("paging: mapping backbuffer phys=0x%x size=0x%x flags=0x%x\n", 0x800000u, fb_size, fb_flags | 0x04, 0x00FFFF);
+    klog("paging: mapping backbuffer phys=0x%x size=0x%x flags=0x%x\n", 0x800000u, fb_size, fb_flags, 0x00FFFF);
     for (uint32_t i = 0; i < fb_size; i += 4096) {
-        map_page(0x800000 + i, 0x800000 + i, fb_flags | 0x04);
+        map_page(0x800000 + i, 0x800000 + i, fb_flags); //map backbuffer as ring0
     }
 
     map_page(0, 0, 0x02);  //null page becomes not present
