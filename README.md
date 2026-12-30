@@ -20,7 +20,7 @@ sudo apt install build-essential gcc-multilib nasm grub-common grub-pc-bin xorri
     <li><a href="https://wiki.osdev.org/"> OSDEV wiki </a>
     <li>My friends L.M. &lt;3 with her crazy ideas and D.C. with his full support.
     <li><a href="https://www.youtube.com/@aptrock327">Further knowledge support</a>
-    <li>
+    <li><a href="https://www.youtube.com/@Computerphile">Info about cryptography</a>
     <li>
 </ul>
 

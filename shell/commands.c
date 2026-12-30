@@ -15,6 +15,7 @@
 #include "elf.h"
 #include "env.h"
 #include "unistd.h"
+#include "ring3fs.h"
 
 void cmd_cd(int argc, char** argv);
 void cmd_wr(int argc, char** argv);

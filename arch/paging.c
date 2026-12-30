@@ -102,7 +102,7 @@ static void protect_table_frame(uint32_t phys) { //converts phys addr to index o
         void* t = pmm_alloc_block();
         if (!t) return;
         memset(t, 0, 4096);
-        page_directory[pd_index] = ((uint32_t)t) | 0x07;
+        page_directory[pd_index] = ((uint32_t)t) | 0x03;
     }
     uint32_t* table = (uint32_t*)(page_directory[pd_index] & ~0xFFFu);
     table[pt_index] = (phys & ~0xFFFu) | 0x03;
