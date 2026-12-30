@@ -41,6 +41,7 @@ uint32_t task_translate_user_ptr(int slot, uint32_t virt);
 #define USER_HEAP_MAX 0x80000000u
 uint32_t task_get_heap_break(int slot);
 uint32_t task_set_heap_break(int slot, uint32_t new_break);
+void task_kill(int slot);
 void task_exit(void);
 uint32_t schedule_handler(uint32_t esp);
 void init_multitasking();

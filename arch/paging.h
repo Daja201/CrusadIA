@@ -3,7 +3,7 @@
 #include <stdint.h>
 extern uint32_t* page_directory;
 void map_page(uint32_t phys, uint32_t virt, uint32_t flags);
-void map_page_dir(uint32_t* dir, uint32_t phys, uint32_t virt, uint32_t flags);
+int map_page_dir(uint32_t* dir, uint32_t phys, uint32_t virt, uint32_t flags);
 void unmap_page_dir(uint32_t* dir, uint32_t virt);
 uint32_t* clone_kernel_page_directory(void);
 void switch_page_directory(uint32_t* dir);

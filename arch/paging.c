@@ -108,14 +108,23 @@ static void protect_table_frame(uint32_t phys) { //converts phys addr to index o
     table[pt_index] = (phys & ~0xFFFu) | 0x03;
 }
 
-void map_page_dir(uint32_t* dir, uint32_t phys, uint32_t virt, uint32_t flags) { //virtual to physical page translation
+static int table_is_shared(uint32_t* dir, uint32_t pd_index) {
+    if ((page_directory[pd_index] & 0x01) == 0) return 0;
+    return (dir[pd_index] & ~0xFFFu) == (page_directory[pd_index] & ~0xFFFu);
+}
+
+int map_page_dir(uint32_t* dir, uint32_t phys, uint32_t virt, uint32_t flags) { //virtual to physical page translation
     uint32_t pd_index = virt >> 22;
     uint32_t pt_index = (virt >> 12) & 0x03FF;
+    if ((flags & 0x04) && (dir == page_directory || table_is_shared(dir, pd_index))) {
+        klog("sysmsg: PAGING: REFUSED RING3 MAPPING IN KERNEL TABLE\n", 0xFF0000);
+        return -1;
+    }
     if ((dir[pd_index] & 0x01) == 0) {
         void* new_table = pmm_alloc_block();
         if (!new_table) {
             klog("sysmsg: PAGING: OUT OF MEMORY FOR PAGE TABLE\n", 0xFF0000);
-            return;
+            return -1;
         }
         memset(new_table, 0, 4096);
         protect_table_frame((uint32_t)new_table);
@@ -124,6 +133,7 @@ void map_page_dir(uint32_t* dir, uint32_t phys, uint32_t virt, uint32_t flags) {
     dir[pd_index] |= flags & 0x06; //tags 4MB block as ring3 if task ring3 to allow ring3 tasks write ther
     uint32_t* page_table = (uint32_t*)(dir[pd_index] & ~0xFFF);
     page_table[pt_index] = (phys & ~0xFFF) | flags;
+    return 0;
 }
 
 void map_page(uint32_t phys, uint32_t virt, uint32_t flags) { //small bro tryna help
@@ -137,6 +147,11 @@ void unmap_page_dir(uint32_t* dir, uint32_t virt) { //removes virtual address fr
         return;
     }
     uint32_t* old_table = (uint32_t*)(dir[pd_index] & ~0xFFF);
+    if (dir == page_directory || !table_is_shared(dir, pd_index)) {
+        old_table[pt_index] = 0;
+        asm volatile("invlpg (%0)" :: "r"(virt) : "memory");
+        return;
+    }
     void* new_table = pmm_alloc_block();
     if (!new_table) {
         klog("sysmsg: PAGING: OUT OF MEMORY FOR PAGE TABLE\n", 0xFF0000);

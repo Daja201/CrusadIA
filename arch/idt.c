@@ -152,8 +152,7 @@ void fault_handler(registers_t *regs) {
 
             extern void vesa_swap(void);
             vesa_swap();
-            vfs_task_killed(current_task);
-            tasks[current_task].state = TASK_DEAD;
+            task_kill(current_task);
             for (;;) {
                 asm volatile("sti; hlt");
             }

@@ -75,8 +75,7 @@ int task_map_user_page(int slot, uint32_t phys, uint32_t virt, uint32_t flags) {
     uint32_t* dir = tasks[slot].page_directory;
     if (!dir) return -1;
     unmap_page_dir(dir, virt);
-    map_page_dir(dir, phys, virt, flags);
-    return 0;
+    return map_page_dir(dir, phys, virt, flags);
 }
 
 uint32_t task_translate_user_ptr(int slot, uint32_t virt) {
@@ -145,7 +144,8 @@ uint32_t task_set_heap_break(int slot, uint32_t new_break) {
                 return cur;
             }
             uint32_t frame = (uint32_t)phys;
-            if (task_track_frames(slot, &frame, 1) != 0) {
+            if (task_track_frames(slot, &frame, 1) != 0 || task_map_user_page(slot, frame, va, 0x07) != 0) {
+                task_untrack_frame(slot, frame);
                 pmm_free_block(phys);
                 uint32_t rollback = cur_aligned;
                 while (rollback < va) {
@@ -159,7 +159,6 @@ uint32_t task_set_heap_break(int slot, uint32_t new_break) {
                 }
                 return cur;
             }
-            task_map_user_page(slot, frame, va, 0x07);
             va += PMM_BLOCK_SIZE;
         }
     } else if (new_aligned < cur_aligned) {
@@ -179,10 +178,15 @@ uint32_t task_set_heap_break(int slot, uint32_t new_break) {
     return new_break;
 }
 
+void task_kill(int slot) {
+    if (slot < 0 || slot >= num_tasks) return;
+    vfs_task_killed(slot);
+    free_task_address_space(&tasks[slot]);
+    tasks[slot].state = TASK_DEAD;
+}
+
 void task_exit() {
-    vfs_task_killed(current_task);
-    free_task_address_space(&tasks[current_task]);
-    tasks[current_task].state = TASK_DEAD;
+    task_kill(current_task);
     for (;;) {
         asm volatile("sti; hlt");
     }
@@ -312,7 +316,10 @@ int task_create_user(uint32_t priority) {
             task_abort_user(slot);
             return -1;
         }
-        task_map_user_page(slot, frame, va, 0x07);
+        if (task_map_user_page(slot, frame, va, 0x07) != 0) {
+            task_abort_user(slot);
+            return -1;
+        }
     }
 
     return slot;

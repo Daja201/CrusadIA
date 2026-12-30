@@ -110,7 +110,7 @@ static int load_segment(int fd, uint32_t fsize, const elf32_phdr_t* ph, int slot
             if (vfs_pread(fd, file_off, dst, len) != (long)len) return ELF_E_READ;
         }
 
-        task_map_user_page(slot, (uint32_t)phys, va, 0x07);
+        if (task_map_user_page(slot, (uint32_t)phys, va, 0x07) != 0) return ELF_E_MEM;
     }
 
     return ELF_OK;
