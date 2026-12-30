@@ -3,7 +3,6 @@
 #include "string.h"
 #include "task.h"
 
-
 #define HEAP_MAGIC 0x5A4C534A
 #define ALIGN 8
 #define ALIGN_UP(x) (((x) + (ALIGN - 1)) & ~(size_t)(ALIGN - 1))
@@ -22,18 +21,20 @@ typedef struct heap_block_header block_header_t;
 
 static heap_arena_t kernel_heap_arena;
 
-static inline int running_at_ring0(void) {
+static inline int running_at_ring0(void) { //checks cs
     uint16_t cs;
     __asm__ volatile("mov %%cs, %0" : "=r"(cs));
     return (cs & 3) == 0;
 }
-static inline uint32_t irq_save(void) {
+
+static inline uint32_t irq_save(void) { //save flags
     uint32_t flags;
     __asm__ volatile("pushfl; popl %0" : "=r"(flags) :: "memory", "cc");
     if (running_at_ring0()) __asm__ volatile("cli" ::: "memory", "cc");
     return flags;
 }
-static inline void irq_restore(uint32_t flags) {
+
+static inline void irq_restore(uint32_t flags) { //restore irq_save
     if (running_at_ring0()) __asm__ volatile("pushl %0; popfl" :: "r"(flags) : "memory", "cc");
 }
 
@@ -42,7 +43,7 @@ void heap_init(void) {
     kernel_heap_arena.tail = 0;
 }
 
-static block_header_t* grow_heap(heap_arena_t* arena, size_t min_size, int owner_slot) {
+static block_header_t* grow_heap(heap_arena_t* arena, size_t min_size, int owner_slot) { //takes 1 another block from pmm
     if (min_size > SIZE_MAX_LOCAL - HEADER_SIZE) return 0;
     size_t needed = HEADER_SIZE + min_size;
     if (needed > SIZE_MAX_LOCAL - (PMM_BLOCK_SIZE - 1)) return 0;
@@ -89,7 +90,7 @@ static block_header_t* grow_heap(heap_arena_t* arena, size_t min_size, int owner
     return block;
 }
 
-static void split_block(heap_arena_t* arena, block_header_t* block, size_t size) {
+static void split_block(heap_arena_t* arena, block_header_t* block, size_t size) { //cuts blocks
     if (size > block->size) return;
     if (block->size - size < HEADER_SIZE + ALIGN) return;
 
@@ -110,7 +111,7 @@ static void split_block(heap_arena_t* arena, block_header_t* block, size_t size)
     block->size = size;
 }
 
-static void coalesce(heap_arena_t* arena, block_header_t* block) {
+static void coalesce(heap_arena_t* arena, block_header_t* block) { //merges pieces of unused blocks
     if (block->next && block->next->free &&
         (uint8_t*)block + HEADER_SIZE + block->size == (uint8_t*)block->next) {
         block_header_t* dead = block->next;
@@ -130,12 +131,12 @@ static void coalesce(heap_arena_t* arena, block_header_t* block) {
     }
 }
 
-void heap_arena_init(heap_arena_t* arena) {
+void heap_arena_init(heap_arena_t* arena) { //reset ALWAYS WHEN NEW heap BLOCK
     arena->head = 0;
     arena->tail = 0;
 }
 
-void* heap_arena_alloc(heap_arena_t* arena, size_t size, int owner_slot) {
+void* heap_arena_alloc(heap_arena_t* arena, size_t size, int owner_slot) { //malloc
     if (size == 0) return 0;
     if (size > SIZE_MAX_LOCAL - (ALIGN - 1)) return 0;
     size = ALIGN_UP(size);
@@ -165,7 +166,7 @@ void* heap_arena_alloc(heap_arena_t* arena, size_t size, int owner_slot) {
     return (void*)((uint8_t*)fresh + HEADER_SIZE);
 }
 
-void heap_arena_free(heap_arena_t* arena, void* ptr) {
+void heap_arena_free(heap_arena_t* arena, void* ptr) { //marks blocks free and tries to merge it with neighborghs
     if (!ptr) return;
     if (((uintptr_t)ptr % ALIGN) != 0) return;
 
@@ -178,7 +179,7 @@ void heap_arena_free(heap_arena_t* arena, void* ptr) {
     irq_restore(fl);
 }
 
-void* heap_arena_calloc(heap_arena_t* arena, size_t nmemb, size_t size, int owner_slot) {
+void* heap_arena_calloc(heap_arena_t* arena, size_t nmemb, size_t size, int owner_slot) { //alloc and cleans with "0"
     if (nmemb == 0 || size == 0) return 0;
     if (nmemb > SIZE_MAX_LOCAL / size) return 0;
     size_t total = nmemb * size;
@@ -187,7 +188,7 @@ void* heap_arena_calloc(heap_arena_t* arena, size_t nmemb, size_t size, int owne
     return ptr;
 }
 
-void* heap_arena_realloc(heap_arena_t* arena, void* ptr, size_t size, int owner_slot) {
+void* heap_arena_realloc(heap_arena_t* arena, void* ptr, size_t size, int owner_slot) { //grow and if doesnt fit on place, replace and grow
     if (!ptr) return heap_arena_alloc(arena, size, owner_slot);
     if (size == 0) {
         heap_arena_free(arena, ptr);
@@ -224,7 +225,7 @@ void free(void* ptr) { heap_arena_free(&kernel_heap_arena, ptr); }
 void* calloc(size_t nmemb, size_t size) { return heap_arena_calloc(&kernel_heap_arena, nmemb, size, -1); }
 void* realloc(void* ptr, size_t size) { return heap_arena_realloc(&kernel_heap_arena, ptr, size, -1); }
 
-void heap_stats(uint32_t* out_total, uint32_t* out_used, uint32_t* out_free) {
+void heap_stats(uint32_t* out_total, uint32_t* out_used, uint32_t* out_free) { //report num of free blocks
     uint32_t total = 0, used = 0, freeb = 0;
     block_header_t* cur = kernel_heap_arena.head;
     while (cur) {

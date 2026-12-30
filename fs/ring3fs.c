@@ -1,5 +1,5 @@
 #include "ring3fs.h"
-#include "syscall.h"
+#include "kernel/syscall.h"
 
 static inline uint32_t r3_syscall(uint32_t num, uint32_t a1, uint32_t a2, uint32_t a3) {
     uint32_t ret;
