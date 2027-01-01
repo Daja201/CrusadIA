@@ -6,12 +6,14 @@ GENISO = genisoimage
 ifeq ($(UNAME_S),Darwin)
     CC   = i686-elf-gcc
     LD   = i686-elf-ld
+    AR   = i686-elf-ar
     GRUB_MKRESCUE = $(shell command -v i686-elf-grub-mkrescue 2>/dev/null || echo grub-mkrescue)
     QEMU_DISPLAY = -display cocoa,zoom-to-fit=on,full-screen=on
 	QEMU_ACCEL = -cpu max -smp cpus=4,cores=4
 else
     CC   = gcc
     LD   = ld
+    AR   = ar
     GRUB_MKRESCUE = grub-mkrescue
     QEMU_ACCEL   = -enable-kvm
 	QEMU_DISPLAY = -display gtk,zoom-to-fit=on,full-screen=off
@@ -21,6 +23,8 @@ NASM_FLAGS = -f elf32
 GCC_INC := $(shell $(CC) -m32 -print-file-name=include)
 CFLAGS = -m32 -ffreestanding -c -fno-builtin -nostdinc -isystem $(GCC_INC) -I. $(PROJECT_INCLUDE_DIRS)
 LD_FLAGS = -m elf_i386 -T link.ld
+USER_CFLAGS = -m32 -ffreestanding -c -fno-builtin -nostdinc -isystem $(GCC_INC) -nostdlib -fno-pic -fno-stack-protector -fno-tree-loop-distribute-patterns -Iuser
+USER_LIB_OBJ = user/sys.o user/mem.o user/io.o
 
 PROJECT_INCLUDE_DIRS = -Iarch -Imm -Ikernel -Idrivers -Ifs -Ishell -Iapps -Ilib
 PROJECT_SOURCE_DIRS = arch mm kernel drivers fs shell apps lib
@@ -39,6 +43,21 @@ all: $(ISO)
 
 %.o: %.s
 	$(NASM) $(NASM_FLAGS) $< -o $@
+
+.PHONY: user
+user: user/libu.a user/crt0.o
+
+user/%.o: user/%.c
+	$(CC) $(USER_CFLAGS) $< -o $@
+
+user/crt0.o: user/crt0.s
+	$(NASM) $(NASM_FLAGS) $< -o $@
+
+user/libu.a: $(USER_LIB_OBJ)
+	$(AR) rcs $@ $^
+
+user/%.elf: user/%.o user/crt0.o user/libu.a
+	$(LD) -m elf_i386 -Ttext 0x08048000 -o $@ user/crt0.o $< user/libu.a
 
 kernel.elf: $(OBJ)
 	$(LD) $(LD_FLAGS) $(OBJ) -o $(KERNEL)
@@ -61,6 +80,7 @@ $(ISO): $(KERNEL)
 
 clean:
 	rm -f *.o $(OBJ) $(KERNEL) $(ISO)
+	rm -f user/*.o user/*.a user/*.elf
 	rm -rf $(ISO_DIR)
 	-rm -f disk.img
 	-rm -f disk2.img

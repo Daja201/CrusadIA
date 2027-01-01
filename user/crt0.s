@@ -1,6 +1,7 @@
 bits 32
 section .text
 global _start
+extern main
 
 _start:
     xor ebp, ebp         ;null ebp
@@ -13,3 +14,4 @@ _start:
     mov eax, 1           ;syscall 128 exit
     int 0x80
     jmp $
+section .note.GNU-stack noalloc noexec nowrite progbits
