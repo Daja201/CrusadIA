@@ -135,12 +135,12 @@ void fault_handler(registers_t *regs) {
 
                 uint32_t live_pte = 0;
                 if (live_pde & 0x1) {
-                    uint32_t *live_table = (uint32_t*)(live_pde & ~0xFFFu);
+                    uint32_t *live_table = (uint32_t*)P2V(live_pde & ~0xFFFu);
                     live_pte = live_table[pt_index];
                 }
                 uint32_t global_pte = 0;
                 if (global_pde & 0x1) {
-                    uint32_t *global_table = (uint32_t*)(global_pde & ~0xFFFu);
+                    uint32_t *global_table = (uint32_t*)P2V(global_pde & ~0xFFFu);
                     global_pte = global_table[pt_index];
                 }
 

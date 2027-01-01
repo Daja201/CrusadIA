@@ -2,6 +2,7 @@
 #include "pmm.h"
 #include "string.h"
 #include "task.h"
+#include "paging.h"
 
 #define HEAP_MAGIC 0x5A4C534A
 #define ALIGN 8
@@ -76,7 +77,7 @@ static block_header_t* grow_heap(heap_arena_t* arena, size_t min_size, int owner
         }
     }
 
-    block_header_t* block = (block_header_t*)region_start;
+    block_header_t* block = (block_header_t*)P2V(region_start);
     block->magic = HEAP_MAGIC;
     block->size = (region_end - region_start) - HEADER_SIZE;
     block->free = 1;

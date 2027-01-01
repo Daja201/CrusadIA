@@ -100,7 +100,7 @@ static int load_segment(int fd, uint32_t fsize, const elf32_phdr_t* ph, int slot
             return ELF_E_MEM;
         }
 
-        memset(phys, 0, PAGE_SIZE);
+        memset(P2V(phys), 0, PAGE_SIZE);
 
         uint32_t page_end = va + PAGE_SIZE;
         uint32_t ov_start = ph->p_vaddr > va ? ph->p_vaddr : va;
@@ -108,7 +108,7 @@ static int load_segment(int fd, uint32_t fsize, const elf32_phdr_t* ph, int slot
         if (ov_end > ov_start) {
             uint32_t file_off = ph->p_offset + (ov_start - ph->p_vaddr);
             uint32_t len = ov_end - ov_start;
-            void* dst = (void*)((uint8_t*)phys + (ov_start - va));
+            void* dst = (void*)((uint8_t*)P2V(phys) + (ov_start - va));
             if (vfs_pread(fd, file_off, dst, len) != (long)len) return ELF_E_READ;
         }
 

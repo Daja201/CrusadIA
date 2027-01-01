@@ -128,6 +128,7 @@ typedef struct {
     hba_cmd_header_t* headers;
     uint8_t* fis;
     hba_cmd_tbl_t* tables[AHCI_CMD_SLOTS];
+    uint8_t* bounce;
 } ahci_port_region_t;
 
 typedef struct {
@@ -165,10 +166,8 @@ static int ahci_resolve_bar5(pci_device_t* dev, uint32_t* out_addr32) {
     return 1;
 }
 
-static void ahci_map_mmio(uint32_t base) {
-    for (uint32_t off = 0; off < AHCI_MMIO_MAP_SIZE; off += 4096) {
-        map_page(base + off, base + off, AHCI_MMIO_UC_FLAGS);
-    }
+static uint32_t ahci_map_mmio(uint32_t base) {
+    return (uint32_t)map_mmio(base, AHCI_MMIO_MAP_SIZE, AHCI_MMIO_UC_FLAGS);
 }
 
 static void ahci_spin_clear(volatile uint32_t* reg, uint32_t mask) {
@@ -221,9 +220,16 @@ static int ahci_init_port_region(ahci_controller_t* ctrl, int port_idx) {
     ahci_port_region_t* region = &ctrl->port_region[port_idx];
     memset(region, 0, sizeof(ahci_port_region_t));
 
-    uint8_t* clist_block = (uint8_t*)pmm_alloc_block();
-    if (!clist_block) return -1;
+    void* clist_phys = pmm_alloc_block();
+    if (!clist_phys) return -1;
+    uint8_t* clist_block = (uint8_t*)P2V(clist_phys);
     memset(clist_block, 0, 4096);
+    void* bounce_phys = pmm_alloc_block();
+    if (!bounce_phys) {
+        pmm_free_block(clist_phys);
+        return -1;
+    }
+    region->bounce = (uint8_t*)P2V(bounce_phys);
 
     region->headers = (hba_cmd_header_t*)clist_block;
     region->fis = clist_block + 1024;
@@ -232,8 +238,8 @@ static int ahci_init_port_region(ahci_controller_t* ctrl, int port_idx) {
     for (int i = 0; i < ctrl->n_cmd_slots; i++) {
         void* tbl = pmm_alloc_block();
         if (!tbl) break;
-        memset(tbl, 0, sizeof(hba_cmd_tbl_t));
-        region->tables[i] = (hba_cmd_tbl_t*)tbl;
+        memset(P2V(tbl), 0, sizeof(hba_cmd_tbl_t));
+        region->tables[i] = (hba_cmd_tbl_t*)P2V(tbl);
         region->headers[i].ctba = (uint32_t)(uintptr_t)tbl;
         region->headers[i].ctbau = 0;
         region->headers[i].prdtl = 1;
@@ -241,16 +247,18 @@ static int ahci_init_port_region(ahci_controller_t* ctrl, int port_idx) {
     }
 
     if (slots_ready == 0) {
-        pmm_free_block(clist_block);
+        pmm_free_block(clist_phys);
+        pmm_free_block(bounce_phys);
+        region->bounce = 0;
         region->headers = 0;
         region->fis = 0;
         return -1;
     }
     ctrl->n_cmd_slots = slots_ready < ctrl->n_cmd_slots ? slots_ready : ctrl->n_cmd_slots;
 
-    port->clb = (uint32_t)(uintptr_t)region->headers;
+    port->clb = V2P(region->headers);
     port->clbu = 0;
-    port->fb = (uint32_t)(uintptr_t)region->fis;
+    port->fb = V2P(region->fis);
     port->fbu = 0;
 
     port->serr = 0xFFFFFFFFu;
@@ -265,14 +273,16 @@ static int ahci_run_command(ahci_controller_t* ctrl, int port_idx, uint8_t ata_c
                              uint64_t lba, uint32_t sector_count, void* buffer, int is_write) {
     hba_port_t* port = &ctrl->abar->ports[port_idx];
     ahci_port_region_t* region = &ctrl->port_region[port_idx];
-    if (!region->headers || !region->tables[0]) return -1;
+    if (!region->headers || !region->tables[0] || !region->bounce) return -1;
 
     int slot = ahci_find_free_slot(ctrl, port);
     if (slot < 0) return -1;
     if (!region->tables[slot]) return -1;
 
-    uint32_t buf_phys = (uint32_t)(uintptr_t)buffer;
     uint32_t byte_count = sector_count * AHCI_SECTOR_SIZE;
+    if (byte_count == 0 || byte_count > PMM_BLOCK_SIZE) return -1;
+    uint32_t buf_phys = V2P(region->bounce);
+    if (is_write) memcpy(region->bounce, buffer, byte_count);
 
     hba_cmd_header_t* header = &region->headers[slot];
     hba_cmd_tbl_t* table = region->tables[slot];
@@ -321,6 +331,7 @@ static int ahci_run_command(ahci_controller_t* ctrl, int port_idx, uint8_t ata_c
     if (!completed) return -1;
     if (port->is & HBA_PORT_IS_TFES) return -1;
 
+    if (!is_write) memcpy(buffer, region->bounce, byte_count);
     return 0;
 }
 
@@ -337,14 +348,15 @@ static void ahci_swap_ata_string(const uint16_t* words, int word_count, char* ou
 }
 
 static int ahci_identify_device(ahci_controller_t* ctrl, int port_idx, ahci_device_t* dev) {
-    uint16_t* buf = (uint16_t*)pmm_alloc_block();
-    if (!buf) return -1;
+    void* buf_phys = pmm_alloc_block();
+    if (!buf_phys) return -1;
+    uint16_t* buf = (uint16_t*)P2V(buf_phys);
     memset(buf, 0, 4096);
 
     uint8_t cmd = (dev->type == AHCI_DEV_SATAPI) ? ATA_CMD_IDENTIFY_PACKET : ATA_CMD_IDENTIFY;
 
     if (ahci_run_command(ctrl, port_idx, cmd, 0, 1, buf, 0) != 0) {
-        pmm_free_block(buf);
+        pmm_free_block(buf_phys);
         return -1;
     }
 
@@ -362,7 +374,7 @@ static int ahci_identify_device(ahci_controller_t* ctrl, int port_idx, ahci_devi
     ahci_swap_ata_string(&buf[27], 20, dev->model, sizeof(dev->model));
     ahci_swap_ata_string(&buf[10], 10, dev->serial, sizeof(dev->serial));
 
-    pmm_free_block(buf);
+    pmm_free_block(buf_phys);
     return 0;
 }
 
@@ -380,11 +392,12 @@ static void ahci_probe_controller(pci_device_t* pci_dev) {
     cmd &= ~0x400u;
     pci_config_write(pci_dev->bus, pci_dev->device, pci_dev->function, 0x04, cmd);
 
-    ahci_map_mmio(mmio_base);
+    uint32_t mmio_virt = ahci_map_mmio(mmio_base);
+    if (!mmio_virt) return;
 
     ahci_controller_t* ctrl = &g_controllers[g_controller_count];
     memset(ctrl, 0, sizeof(ahci_controller_t));
-    ctrl->abar = (hba_mem_t*)(uintptr_t)mmio_base;
+    ctrl->abar = (hba_mem_t*)(uintptr_t)mmio_virt;
 
     ctrl->abar->ghc |= HBA_GHC_AE;
 

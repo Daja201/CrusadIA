@@ -1,6 +1,7 @@
 #include "bootinfo.h"
 #include <stdint.h>
 #include "pmm.h"
+#include "paging.h"
 
 extern uint32_t kernel_end;
 int boot_has_fb = 0;
@@ -21,7 +22,7 @@ void parse_multiboot(uint32_t mb_magic, uint32_t mb_info) {
         return;
     }
 
-    uint32_t *mb = (uint32_t*) (uintptr_t) mb_info;
+    uint32_t *mb = (uint32_t*)P2V(mb_info);
     uint32_t flags = mb[0];
     uint8_t *mb_bytes = (uint8_t*)mb;
 
@@ -35,10 +36,11 @@ void parse_multiboot(uint32_t mb_magic, uint32_t mb_info) {
 
         uint32_t current_addr = mmap_addr;
         while (current_addr < mmap_addr + mmap_length) {
-            uint32_t size = *(uint32_t*)current_addr;
-            uint32_t base_low = *(uint32_t*)(current_addr + 4);
-            uint32_t len_low  = *(uint32_t*)(current_addr + 12);
-            uint32_t type     = *(uint32_t*)(current_addr + 20);
+            uint8_t *entry = (uint8_t*)P2V(current_addr);
+            uint32_t size = *(uint32_t*)entry;
+            uint32_t base_low = *(uint32_t*)(entry + 4);
+            uint32_t len_low  = *(uint32_t*)(entry + 12);
+            uint32_t type     = *(uint32_t*)(entry + 20);
 
             if (type == 1) {
                 klog("  Free RAM: base=0x%x, size=%d bytes\n", base_low, len_low);
@@ -55,8 +57,9 @@ void parse_multiboot(uint32_t mb_magic, uint32_t mb_info) {
         pmm_deinit_region(0x0, 0x100000);
         pmm_deinit_region(0x100000, 0x500000);
 
-        uint32_t kernel_image_end = (uint32_t)&kernel_end;
+        uint32_t kernel_image_end = V2P(&kernel_end);
         pmm_deinit_region(0x100000, kernel_image_end - 0x100000);
+        pmm_deinit_region(KERNEL_DIRECT_MAX, 0u - KERNEL_DIRECT_MAX);
     } else {
         klog("WARNING: No memory map provided by GRUB!\n");
     }
@@ -82,7 +85,7 @@ void parse_multiboot(uint32_t mb_magic, uint32_t mb_info) {
     if (flags & (1 << 11)) {
         uint32_t vbe_mode_info_ptr = mb[19];
         if (vbe_mode_info_ptr != 0) {
-            uint8_t *mode = (uint8_t*)(uintptr_t)vbe_mode_info_ptr;
+            uint8_t *mode = (uint8_t*)P2V(vbe_mode_info_ptr);
             uint16_t x = *(uint16_t*)(mode + 18);
             uint16_t y = *(uint16_t*)(mode + 20);
             uint8_t bpp = *(uint8_t*)(mode + 25);

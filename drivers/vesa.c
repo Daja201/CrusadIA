@@ -5,6 +5,7 @@
 #include "string.h"
 #include "pmm.h"
 #include "ps2.h"
+#include "paging.h"
 
 int c_x = 0;
 int c_y = 0;
@@ -36,7 +37,7 @@ void vesa_init_from_params(uint32_t phys_addr, uint32_t width, uint32_t height, 
     fb_height = height;
     fb_bpp = bpp;
     fb_pitch = pitch ? pitch : (width * ((bpp + 7) / 8));
-    back = (uint8_t *)0x800000;
+    back = (uint8_t *)P2V(0x800000);
     pmm_deinit_region(0x800000, fb_pitch * fb_height);
     vesa_ready = 1;
 }

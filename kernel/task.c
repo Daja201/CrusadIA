@@ -40,7 +40,7 @@ static void free_task_address_space(task_t *t) {
         if ((global_entry & 0x1) && (entry & ~0xFFFu) == (global_entry & ~0xFFFu)) continue;
         pmm_free_block((void*)(entry & ~0xFFFu));
     }
-    pmm_free_block((void*)((uint32_t)dir & ~0xFFFu));
+    pmm_free_block((void*)(V2P(dir) & ~0xFFFu));
     for (int i = 0; i < t->owned_frame_count; i++) {
         pmm_free_block((void*)t->owned_frames[i]);
     }
@@ -85,7 +85,7 @@ uint32_t task_translate_user_ptr(int slot, uint32_t virt) {
     uint32_t pd_index = virt >> 22;
     uint32_t pt_index = (virt >> 12) & 0x03FF;
     if (!(dir[pd_index] & 0x1)) return 0;
-    uint32_t* table = (uint32_t*)(dir[pd_index] & ~0xFFFu);
+    uint32_t* table = (uint32_t*)P2V(dir[pd_index] & ~0xFFFu);
     if (!(table[pt_index] & 0x1)) return 0;
     return (table[pt_index] & ~0xFFFu) | (virt & 0xFFFu);
 }
@@ -93,7 +93,7 @@ uint32_t task_translate_user_ptr(int slot, uint32_t virt) {
 static int user_page_ok(uint32_t* dir, uint32_t va, uint32_t need) {
     uint32_t pde = dir[va >> 22];
     if ((pde & need) != need) return 0;
-    uint32_t* table = (uint32_t*)(pde & ~0xFFFu);
+    uint32_t* table = (uint32_t*)P2V(pde & ~0xFFFu);
     return (table[(va >> 12) & 0x03FF] & need) == need;
 }
 
@@ -139,7 +139,7 @@ int task_write_user_mem(int slot, uint32_t uva, const void* data, uint32_t len) 
         uint32_t chunk = 4096u - page_off;
         if (chunk > len - written) chunk = len - written;
         for (uint32_t i = 0; i < chunk; i++) {
-            ((uint8_t*)phys)[i] = src[written + i];
+            ((uint8_t*)P2V(phys))[i] = src[written + i];
         }
         written += chunk;
     }
