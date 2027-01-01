@@ -33,6 +33,7 @@ extern long lseek(int fd, long offset, int whence);
 extern int unlink(const char *path);
 
 uint32_t syscall_dispatch(registers_t *regs) {
+    int u = (regs->cs & 3) == 3;
     switch (regs->eax) {
         case SYS_EXIT:
             task_exit();
@@ -42,6 +43,7 @@ uint32_t syscall_dispatch(registers_t *regs) {
             const char *buf = (const char *)regs->ebx;
             uint32_t len = regs->ecx;
             if (!buf) return (uint32_t)-1;
+            if (u && task_check_user_range(current_task, (uint32_t)buf, len, 0) != 0) return (uint32_t)-1;
             for (uint32_t i = 0; i < len; i++) {
                 char c[2] = { buf[i], 0 };
                 klog("%s", c);
@@ -61,6 +63,8 @@ uint32_t syscall_dispatch(registers_t *regs) {
             int argc = (int)regs->edx;
             if (!upath || argc < 0 || argc > ELF_SPAWN_MAX_ARGV) return (uint32_t)-1;
             if (argc > 0 && !uargv) return (uint32_t)-1;
+            if (u && task_check_user_str(current_task, (uint32_t)upath, ELF_SPAWN_PATH_MAX) != 0) return (uint32_t)-1;
+            if (u && task_check_user_range(current_task, (uint32_t)uargv, (uint32_t)argc * 4, 0) != 0) return (uint32_t)-1;
 
             char path_buf[ELF_SPAWN_PATH_MAX];
             char arg_bufs[ELF_SPAWN_MAX_ARGV][ELF_SPAWN_ARG_MAX];
@@ -72,6 +76,7 @@ uint32_t syscall_dispatch(registers_t *regs) {
             for (int i = 0; i < argc; i++) {
                 const char* a = uargv[i];
                 if (!a) return (uint32_t)-1;
+                if (u && task_check_user_str(current_task, (uint32_t)a, ELF_SPAWN_ARG_MAX) != 0) return (uint32_t)-1;
                 strncpy(arg_bufs[i], a, ELF_SPAWN_ARG_MAX - 1);
                 arg_bufs[i][ELF_SPAWN_ARG_MAX - 1] = 0;
                 argv_k[i] = arg_bufs[i];
@@ -88,6 +93,7 @@ uint32_t syscall_dispatch(registers_t *regs) {
             const char *path = (const char *)regs->ebx;
             int flags = (int)regs->ecx;
             if (!path) return (uint32_t)-1;
+            if (u && task_check_user_str(current_task, (uint32_t)path, ELF_SPAWN_PATH_MAX) != 0) return (uint32_t)-1;
             return (uint32_t)open(path, flags);
         }
 
@@ -98,6 +104,7 @@ uint32_t syscall_dispatch(registers_t *regs) {
             void *buf = (void *)regs->ecx;
             uint32_t count = regs->edx;
             if (!buf) return (uint32_t)-1;
+            if (u && task_check_user_range(current_task, (uint32_t)buf, count, 1) != 0) return (uint32_t)-1;
             return (uint32_t)read((int)regs->ebx, buf, count);
         }
 
@@ -105,6 +112,7 @@ uint32_t syscall_dispatch(registers_t *regs) {
             const void *buf = (const void *)regs->ecx;
             uint32_t count = regs->edx;
             if (!buf) return (uint32_t)-1;
+            if (u && task_check_user_range(current_task, (uint32_t)buf, count, 0) != 0) return (uint32_t)-1;
             return (uint32_t)write((int)regs->ebx, buf, count);
         }
 
@@ -114,12 +122,14 @@ uint32_t syscall_dispatch(registers_t *regs) {
         case SYS_COSFS_UNLINK: {
             const char *path = (const char *)regs->ebx;
             if (!path) return (uint32_t)-1;
+            if (u && task_check_user_str(current_task, (uint32_t)path, ELF_SPAWN_PATH_MAX) != 0) return (uint32_t)-1;
             return (uint32_t)unlink(path);
         }
 
         case SYS_COSFS_MKDIR: {
             const char *path = (const char *)regs->ebx;
             if (!path) return (uint32_t)-1;
+            if (u && task_check_user_str(current_task, (uint32_t)path, ELF_SPAWN_PATH_MAX) != 0) return (uint32_t)-1;
             return vfs_mkdir(path) == 0 ? 0 : (uint32_t)-1;
         }
 

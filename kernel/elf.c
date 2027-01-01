@@ -87,6 +87,8 @@ static int load_segment(int fd, uint32_t fsize, const elf32_phdr_t* ph, int slot
     uint32_t start = ph->p_vaddr & ~(uint32_t)(PAGE_SIZE - 1);
     uint32_t end = (ph->p_vaddr + ph->p_memsz + (PAGE_SIZE - 1)) & ~(uint32_t)(PAGE_SIZE - 1);
     if (end <= start) return ELF_E_SEGMENT;
+    if (ph->p_memsz > 0xFFFFFFFFu - ph->p_vaddr) return ELF_E_SEGMENT;
+    if (start < USER_MIN || end > USER_HEAP_BASE) return ELF_E_SEGMENT;
 
     uint32_t file_end = ph->p_vaddr + ph->p_filesz;
 

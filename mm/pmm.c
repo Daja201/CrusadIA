@@ -68,6 +68,7 @@ void* pmm_alloc_block() { //allocator, bitmap O(n)
                         bitmap_set(bit);
                         pmm_used_blocks++;
                         pmm_next_hint = (uint32_t)bit;
+                        memset((void*)(bit * PMM_BLOCK_SIZE), 0, PMM_BLOCK_SIZE);
                         return (void*)(bit * PMM_BLOCK_SIZE);
                     }
                 }
@@ -81,6 +82,7 @@ void pmm_free_block(void* addr) { //marks unused back "0"
     uint32_t block = (uint32_t)addr / PMM_BLOCK_SIZE;
     if (block >= PMM_MAX_BLOCKS) return;
     if (!bitmap_test(block)) return;
+    memset((void*)(block * PMM_BLOCK_SIZE), 0, PMM_BLOCK_SIZE);
     bitmap_clear(block);
     if (pmm_used_blocks > 0) pmm_used_blocks--;
     if (block < pmm_next_hint) pmm_next_hint = block;

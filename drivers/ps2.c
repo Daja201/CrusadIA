@@ -1,6 +1,7 @@
 #include "io.h"
 #include "klog.h"
 #include "terminal.h"
+#include "task.h"
 #include "vesa.h"
 
 #define PS2_DATA        0x60
@@ -316,8 +317,8 @@ static void ps2_keyboard_byte(uint8_t b) {
     }
 
     if (c != 0) {
-        terminal_key(c);
-        stdin_feed(c);
+        if (task_user_running()) stdin_feed(c);
+        else terminal_key(c);
     }
 }
 

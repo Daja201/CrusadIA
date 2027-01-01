@@ -90,6 +90,44 @@ uint32_t task_translate_user_ptr(int slot, uint32_t virt) {
     return (table[pt_index] & ~0xFFFu) | (virt & 0xFFFu);
 }
 
+static int user_page_ok(uint32_t* dir, uint32_t va, uint32_t need) {
+    uint32_t pde = dir[va >> 22];
+    if ((pde & need) != need) return 0;
+    uint32_t* table = (uint32_t*)(pde & ~0xFFFu);
+    return (table[(va >> 12) & 0x03FF] & need) == need;
+}
+
+int task_check_user_range(int slot, uint32_t uva, uint32_t len, int write) {
+    if (slot < 0 || slot >= num_tasks) return -1;
+    uint32_t* dir = tasks[slot].page_directory;
+    if (!dir) return -1;
+    if (len == 0) return 0;
+    if (len - 1 > 0xFFFFFFFFu - uva) return -1;
+    uint32_t need = write ? 0x07 : 0x05;
+    uint32_t va = uva & ~0xFFFu;
+    uint32_t last = (uva + len - 1) & ~0xFFFu;
+    for (;;) {
+        if (!user_page_ok(dir, va, need)) return -1;
+        if (va == last) return 0;
+        va += 4096u;
+    }
+}
+
+int task_check_user_str(int slot, uint32_t uva, uint32_t max) {
+    for (uint32_t i = 0; i < max; i++) {
+        if (task_check_user_range(slot, uva + i, 1, 0) != 0) return -1;
+        if (*(const char*)(uva + i) == 0) return 0;
+    }
+    return -1;
+}
+
+int task_user_running(void) {
+    for (int i = 0; i < num_tasks; i++) {
+        if (tasks[i].is_user && tasks[i].state != TASK_DEAD) return 1;
+    }
+    return 0;
+}
+
 int task_write_user_mem(int slot, uint32_t uva, const void* data, uint32_t len) {
     if (slot < 0 || slot >= num_tasks) return -1;
     const uint8_t* src = (const uint8_t*)data;

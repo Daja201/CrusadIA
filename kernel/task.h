@@ -6,6 +6,7 @@
 #define USER_STACK_TOP 0x90000000u
 #define USER_STACK_SIZE 16384u
 #define USER_HEAP_BASE 0x40000000u
+#define USER_MIN 0x08000000u
 typedef enum {
     TASK_READY,    
     TASK_RUNNING,  
@@ -38,6 +39,9 @@ int task_track_frames(int slot, const uint32_t* frames, int count);
 int task_untrack_frame(int slot, uint32_t frame);
 int task_map_user_page(int slot, uint32_t phys, uint32_t virt, uint32_t flags);
 uint32_t task_translate_user_ptr(int slot, uint32_t virt);
+int task_check_user_range(int slot, uint32_t uva, uint32_t len, int write);
+int task_check_user_str(int slot, uint32_t uva, uint32_t max);
+int task_user_running(void);
 #define USER_HEAP_MAX 0x80000000u
 uint32_t task_get_heap_break(int slot);
 uint32_t task_set_heap_break(int slot, uint32_t new_break);
